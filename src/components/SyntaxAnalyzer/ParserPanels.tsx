@@ -837,4 +837,77 @@ export function ParseTreePanel({
       <div className="glass-card rounded-2xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-         
+            <h3 className="text-base font-semibold text-white">
+              Dynamic Parse Tree ({result.category === 'top-down' ? 'Top-Down Expansion' : 'Bottom-Up Shift/Reduce'})
+            </h3>
+            <p className="text-[13px] text-[#8E90A2]">
+              Updates dynamically with simulation steps. Terminals are blue ellipses; non-terminals are purple boxes.
+            </p>
+          </div>
+        </div>
+
+        <GraphvizViewport
+          dot={dot}
+          fileNamePrefix={`cyra_${result.parserId}_parsetree`}
+          heightClass="h-[460px]"
+          emptyMessage="Run syntax analysis to construct the parse tree."
+        />
+      </div>
+
+      {tree && (
+        <div className="glass-card rounded-2xl p-5">
+          <h4 className="text-sm font-semibold text-white mb-2.5">Interactive Tree Outline</h4>
+          <div className="bg-[#0A0B10] border border-white/[0.07] rounded-xl p-3 max-h-72 overflow-auto">
+            <TreeOutlineNode node={tree} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SyntaxErrorsPanel({ result }: { result: ParserExecutionResult }) {
+  return (
+    <div className="glass-card rounded-2xl p-5 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-base font-semibold text-white">Syntax Error Handler</h3>
+        <span className="text-xs font-mono text-[#8E90A2]">{result.errors.length} error(s)</span>
+      </div>
+
+      {result.errors.length === 0 ? (
+        <div className="flex items-center gap-2 text-sm text-emerald-400">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>No syntax errors detected. Input conforms to the grammar.</span>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {result.errors.map((err) => (
+            <div
+              key={err.id}
+              className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 space-y-1.5 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-red-300">{err.errorType}</span>
+                <span className="font-mono text-zinc-400">
+                  Line {err.line}, Col {err.column} · Token #{err.tokenPosition}
+                </span>
+              </div>
+              <div className="font-mono text-red-200">
+                Unexpected: <span className="text-white">{err.unexpectedToken}</span>
+                {err.expectedTokens.length > 0 && (
+                  <>
+                    {' '}
+                    · Expected:{' '}
+                    <span className="text-amber-300">{err.expectedTokens.join(', ')}</span>
+                  </>
+                )}
+              </div>
+              <p className="text-zinc-200">{err.explanation}</p>
+              <p className="text-zinc-400">Suggestion: {err.suggestion}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

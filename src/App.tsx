@@ -871,4 +871,93 @@ export function App() {
               onSelectSample={handleSelectSample}
             />
           ) : (
-            <section
+            <section className="glass-card rounded-2xl p-10 text-center flex flex-col items-center justify-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#8B7CFF]/15 border border-[#A79BFF]/30 flex items-center justify-center text-[#D8D2FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                {activePhaseMeta.icon}
+              </div>
+
+              <span className="px-3 py-1 rounded-full border border-[#A79BFF]/30 bg-[#8B7CFF]/15 text-xs font-semibold tracking-wider uppercase text-[#D8D2FF]">
+                Coming Soon
+              </span>
+
+              <h2 className="text-2xl font-semibold text-white">
+                Phase {activePhaseMeta.num}: {activePhaseMeta.label}
+              </h2>
+
+              <p className="text-sm text-[#8E90A2] max-w-lg leading-relaxed">
+                {activePhaseMeta.subtitle}. This phase is scheduled for upcoming CYRA Compiler
+                Construction milestones. Lexical Analysis, Tokenization, Graphviz DFA Visualization,
+                Error Handling, and Symbol Table inspection are live in Phase 01.
+              </p>
+
+              <button
+                onClick={() => setActivePhase('lexical')}
+                className="glass-btn-purple flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-[13.5px] font-medium cursor-pointer mt-2"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Lexical Analyzer</span>
+              </button>
+            </section>
+          )}
+
+          {/* Footer */}
+          <footer className="pt-2 pb-4 text-[13px] text-[#6C6E82]">
+            CYRA Compiler Project · {activePhaseMeta.label}
+          </footer>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function TickerItem({
+  label,
+  value,
+  accent,
+  last,
+}: {
+  label: string;
+  value: string;
+  accent: string;
+  last?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-2 shrink-0 ${
+        last ? '' : 'pr-6 border-r border-white/[0.08]'
+      }`}
+    >
+      <span className="text-[11px] tracking-wider text-[#6C6E82]">{label}</span>
+      <span className={`font-semibold ${accent}`}>{value}</span>
+    </div>
+  );
+}
+
+function MetricBox({
+  label,
+  value,
+  accentBar,
+  badge,
+}: {
+  label: string;
+  value: number;
+  accentBar: string;
+  badge: string;
+}) {
+  return (
+    <div className="glass-card rounded-2xl p-4 relative overflow-hidden">
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <span className={`w-1 h-4 rounded-full ${accentBar}`} />
+          <span className="text-[13px] text-[#8E90A2]">{label}</span>
+        </div>
+        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[#8E90A2]">
+          {badge}
+        </span>
+      </div>
+      <div className="text-3xl font-semibold text-white font-mono pl-3">{value}</div>
+    </div>
+  );
+}
+
+export default App;
