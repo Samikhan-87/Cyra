@@ -5,7 +5,7 @@ export const GRAMMAR_PRESETS: Grammar[] = [
   parseGrammarText(
     `Program -> module id { StmtList }
 StmtList -> Stmt StmtList | ε
-Stmt -> DeclStmt | GuardStmt | WhileStmt | ForStmt | ExprStmt | Block
+Stmt -> DeclStmt | GuardStmt | CycleStmt | ScanStmt | ExprStmt | Block
 Block -> { StmtList }
 DeclStmt -> define Type id DeclTail
 DeclTail -> ( ParamListOpt ) Block | VarInit ;
@@ -16,52 +16,52 @@ ParamList -> Type id ParamTail
 ParamTail -> , Type id ParamTail | ε
 GuardStmt -> guard ( Expr ) Block FallbackOpt
 FallbackOpt -> fallback Block | ε
-WhileStmt -> while ( Expr ) Block
-ForStmt -> for ( ForInit ExprOpt ; ExprOpt ) Block
+CycleStmt -> cycle ( Expr ) Block
+ScanStmt -> scan ( ForInit ExprOpt ; ExprOpt ) Block
 ForInit -> DeclStmt | Expr ; | ;
 ExprOpt -> Expr | ε
 ExprStmt -> Expr ;
 Expr -> OrExpr AssignTail
-AssignTail -> = Expr | += Expr | -= Expr | *= Expr | /= Expr | ε
+AssignTail -> = Expr | ε
 OrExpr -> AndExpr OrTail
-OrTail -> || AndExpr OrTail | ε
+OrTail -> or AndExpr OrTail | ε
 AndExpr -> RelExpr AndTail
-AndTail -> && RelExpr AndTail | ε
+AndTail -> and RelExpr AndTail | ε
 RelExpr -> AddExpr RelTail
-RelTail -> == AddExpr | != AddExpr | < AddExpr | <= AddExpr | > AddExpr | >= AddExpr | ε
+RelTail -> match AddExpr | mismatch AddExpr | under AddExpr | atmost AddExpr | over AddExpr | atleast AddExpr | ε
 AddExpr -> MulExpr AddTail
-AddTail -> + MulExpr AddTail | - MulExpr AddTail | ε
+AddTail -> boost MulExpr AddTail | drain MulExpr AddTail | ε
 MulExpr -> UnaryExpr MulTail
-MulTail -> * UnaryExpr MulTail | / UnaryExpr MulTail | % UnaryExpr MulTail | ε
-UnaryExpr -> ! UnaryExpr | - UnaryExpr | Primary PostTail
-PostTail -> ++ | -- | ( ArgListOpt ) | ε
-Primary -> id | int | dec_lit | str | char_lit | true | false | ( Expr )
+MulTail -> amp UnaryExpr MulTail | split UnaryExpr MulTail | rem UnaryExpr MulTail | ε
+UnaryExpr -> invert UnaryExpr | drain UnaryExpr | Primary PostTail
+PostTail -> bump | drop | ( ArgListOpt ) | ε
+Primary -> id | int | dec_lit | str | char_lit | allow | deny | ( Expr )
 ArgListOpt -> Expr ArgTail | ε
 ArgTail -> , Expr ArgTail | ε`,
     'Program',
     'cyra-default',
     'CYRA Language Grammar (LL(1) & LR)',
-    'Full CYRA grammar covering modules, define declarations, types, guard/fallback, while/for loops, functions, and expressions.'
+    'Pure Cyber-CYRA grammar covering modules, define declarations, types, guard/fallback, cycle/scan loops, functions, and Cyber word operators.'
   ),
   parseGrammarText(
     `E -> T E'
-E' -> + T E' | - T E' | ε
+E' -> boost T E' | drain T E' | ε
 T -> F T'
-T' -> * F T' | / F T' | ε
+T' -> amp F T' | split F T' | ε
 F -> ( E ) | id | int`,
     'E',
     'cyra-expr-ll1',
     'Arithmetic Expressions (LL(1) / LR)',
-    'Classic right-factored arithmetic expression grammar ideal for comparing all Top-Down and Bottom-Up parsers.'
+    'Right-factored Cyber-CYRA arithmetic expression grammar (boost, drain, amp, split) for Top-Down and Bottom-Up parsers.'
   ),
   parseGrammarText(
-    `E -> E + T | E - T | T
-T -> T * F | T / F | F
+    `E -> E boost T | E drain T | T
+T -> T amp F | T split F | F
 F -> ( E ) | id | int`,
     'E',
     'operator-expr',
     'Operator Precedence Expressions',
-    'Valid operator grammar (no ε-productions, no adjacent non-terminals) for Operator Precedence & LR parsers.'
+    'Valid Cyber-CYRA operator grammar (no ε-productions, no adjacent non-terminals) for Operator Precedence & LR parsers.'
   ),
   parseGrammarText(
     `S -> ( L ) | id
@@ -81,23 +81,23 @@ C -> c C | d`,
   ),
   parseGrammarText(
     `S -> L = R | R
-L -> * R | id
+L -> ptr R | id
 R -> L`,
     'S',
     'slr-conflict-clr-ok',
     'SLR(1) Conflict vs CLR(1) / LALR(1)',
-    'Dragon Book Example 4.49: exhibits a Shift/Reduce conflict in SLR(1) that CLR(1) and LALR(1) resolve cleanly.'
+    'Dragon Book Example 4.49 (with ptr): exhibits a Shift/Reduce conflict in SLR(1) that CLR(1) and LALR(1) resolve cleanly.'
   ),
   parseGrammarText(
-    `E -> E + T | T
+    `E -> E boost T | T
 T -> id | id ( E )`,
     'E',
     'left-recursive-demo',
     'Left-Recursive & Common Prefix Demo',
-    'Demonstrates immediate left recursion (E -> E + T) and common prefix (T -> id | id ( E )) for the Grammar Transformer.'
+    'Demonstrates immediate left recursion (E -> E boost T) and common prefix (T -> id | id ( E )) for the Grammar Transformer.'
   ),
   parseGrammarText(
-    `E -> E + E | E * E | ( E ) | id | int`,
+    `E -> E boost E | E amp E | ( E ) | id | int`,
     'E',
     'ambiguous-expr',
     'Ambiguous Expression Grammar',

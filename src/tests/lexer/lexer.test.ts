@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Lexer } from '../../compiler/lexer/Lexer';
 import { generateDFADot } from '../../compiler/lexer/DFA';
 
-describe('CYRA Lexer', () => {
+describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
   it('recognizes all 10 reserved words accurately', () => {
-    const src = 'module define num dec text bool guard fallback while for';
+    const src = 'module define num dec text bool guard fallback cycle scan';
     const res = new Lexer(src).tokenize();
     expect(res.errors).toHaveLength(0);
     expect(res.tokens).toHaveLength(10);
@@ -14,8 +14,8 @@ describe('CYRA Lexer', () => {
       'define',
       'guard',
       'fallback',
-      'while',
-      'for',
+      'cycle',
+      'scan',
     ]);
     expect(res.tokens.filter((t) => t.type === 'DATA_TYPE').map((t) => t.lexeme)).toEqual([
       'num',
@@ -25,8 +25,8 @@ describe('CYRA Lexer', () => {
     ]);
   });
 
-  it('recognizes identifiers, literals, and booleans', () => {
-    const src = `define num count_1 = 42; define dec pi = 3.14; define text s = "hi\\n"; define char c = 'a'; define bool ok = true && false;`;
+  it('recognizes identifiers, literals, and allow/deny booleans', () => {
+    const src = `define num count_1 = 42; define dec pi = 3.14; define text s = "hi\\n"; define char c = 'a'; define bool ok = allow and deny;`;
     const res = new Lexer(src).tokenize();
     expect(res.errors).toHaveLength(0);
     expect(res.summary.integerLiterals).toBe(1);
@@ -36,12 +36,39 @@ describe('CYRA Lexer', () => {
     expect(res.summary.booleanLiterals).toBe(2);
   });
 
-  it('applies longest-match rule for multi-character operators', () => {
-    const src = 'a >= b <= c == d != e += 1 -= 1 *= 2 /= 2 ++ -- && || !';
+  it('recognizes all Cyber word operators and assignment =', () => {
+    const src =
+      'x = a boost b drain c amp d split e rem 2 match 1 mismatch 2 over 3 under 4 atleast 5 atmost 6 and allow or invert deny bump drop';
     const res = new Lexer(src).tokenize();
     expect(res.errors).toHaveLength(0);
     const ops = res.tokens.filter((t) => t.type === 'OPERATOR').map((t) => t.lexeme);
-    expect(ops).toEqual(['>=', '<=', '==', '!=', '+=', '-=', '*=', '/=', '++', '--', '&&', '||', '!']);
+    expect(ops).toEqual([
+      '=',
+      'boost',
+      'drain',
+      'amp',
+      'split',
+      'rem',
+      'match',
+      'mismatch',
+      'over',
+      'under',
+      'atleast',
+      'atmost',
+      'and',
+      'or',
+      'invert',
+      'bump',
+      'drop',
+    ]);
+  });
+
+  it('rejects legacy C++ symbol operators in Pure Cyber-CYRA mode', () => {
+    const src = 'define num x = 10 + 20; guard (x >= 5 && x != 0) { x++; }';
+    const res = new Lexer(src).tokenize();
+    expect(res.errors.length).toBeGreaterThanOrEqual(4);
+    expect(res.errors[0].suggestion).toContain('boost');
+    expect(res.errorStates.has('qERR')).toBe(true);
   });
 
   it('recognizes all delimiters and skips comments', () => {
@@ -77,7 +104,7 @@ describe('CYRA Lexer', () => {
   });
 
   it('generates valid Graphviz DOT for both complete and execution modes', () => {
-    const res = new Lexer('define num x = 10;').tokenize();
+    const res = new Lexer('define num x = 10 boost 2;').tokenize();
     const completeDot = generateDFADot({
       mode: 'complete',
       traversedStates: res.traversedStates,
@@ -92,6 +119,6 @@ describe('CYRA Lexer', () => {
     });
     expect(completeDot).toContain('digraph CYRA_LEXICAL_DFA');
     expect(completeDot).toContain('qERR');
-    expect(execDot).toContain('q0 -> q1');
+    expect(execDot).toContain('q1 -> q6');
   });
 });

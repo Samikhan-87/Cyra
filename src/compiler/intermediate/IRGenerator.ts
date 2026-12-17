@@ -288,7 +288,7 @@ export class IRGenerator {
       }
 
       case 'UpdateExpression': {
-        const op = expr.operator === '++' ? '+' : '-';
+        const op = expr.operator === 'bump' ? 'boost' : 'drain';
         const temp = this.newTemp();
         this.emit({
           op: 'BINARY',
@@ -309,31 +309,12 @@ export class IRGenerator {
 
       case 'AssignmentExpression': {
         const rhs = this.genExpr(expr.value);
-        if (expr.operator === '=') {
-          this.emit({
-            op: 'ASSIGN',
-            result: expr.target,
-            arg1: rhs,
-            text: `${expr.target} = ${rhs}`,
-          });
-        } else {
-          const binOp = expr.operator[0];
-          const temp = this.newTemp();
-          this.emit({
-            op: 'BINARY',
-            result: temp,
-            arg1: expr.target,
-            operator: binOp,
-            arg2: rhs,
-            text: `${temp} = ${expr.target} ${binOp} ${rhs}`,
-          });
-          this.emit({
-            op: 'ASSIGN',
-            result: expr.target,
-            arg1: temp,
-            text: `${expr.target} = ${temp}`,
-          });
-        }
+        this.emit({
+          op: 'ASSIGN',
+          result: expr.target,
+          arg1: rhs,
+          text: `${expr.target} = ${rhs}`,
+        });
         return expr.target;
       }
 
@@ -353,7 +334,7 @@ export class IRGenerator {
       }
 
       case 'CallExpression': {
-        if (expr.callee === 'give') {
+        if (expr.callee === 'relay') {
           const retVal = expr.args[0] ? this.genExpr(expr.args[0]) : '';
           this.emit({
             op: 'RETURN',

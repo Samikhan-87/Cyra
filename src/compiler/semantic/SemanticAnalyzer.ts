@@ -41,9 +41,9 @@ export class SemanticAnalyzer {
     const builtins: { name: string; returnType: CyraType; params: { name: string; dataType: CyraType }[] }[] = [
       { name: 'emit', returnType: 'void', params: [{ name: 'value', dataType: 'unknown' }] },
       { name: 'ask', returnType: 'text', params: [] },
-      { name: 'give', returnType: 'void', params: [{ name: 'value', dataType: 'unknown' }] },
-      { name: 'length', returnType: 'num', params: [{ name: 'str', dataType: 'text' }] },
-      { name: 'toText', returnType: 'text', params: [{ name: 'value', dataType: 'unknown' }] },
+      { name: 'relay', returnType: 'void', params: [{ name: 'value', dataType: 'unknown' }] },
+      { name: 'span', returnType: 'num', params: [{ name: 'str', dataType: 'text' }] },
+      { name: 'encode', returnType: 'text', params: [{ name: 'value', dataType: 'unknown' }] },
     ];
 
     for (const b of builtins) {
@@ -416,11 +416,11 @@ export class SemanticAnalyzer {
 
       case 'UnaryExpression': {
         const opType = this.visitExpression(expr.operand);
-        if (expr.operator === '!') {
+        if (expr.operator === 'invert') {
           if (opType !== 'bool' && opType !== 'unknown') {
             this.addError(
               'SEM006',
-              `Logical '!' operator requires 'bool' operand, found '${opType}'.`,
+              `Logical 'invert' operator requires 'bool' operand, found '${opType}'.`,
               expr.loc.line,
               expr.loc.column,
               expr.operator
@@ -501,7 +501,7 @@ export class SemanticAnalyzer {
         const rightType = this.visitExpression(expr.right);
         const op = expr.operator;
 
-        if (['&&', '||'].includes(op)) {
+        if (['and', 'or'].includes(op)) {
           if ((leftType !== 'bool' && leftType !== 'unknown') || (rightType !== 'bool' && rightType !== 'unknown')) {
             this.addError(
               'SEM006',
@@ -515,7 +515,7 @@ export class SemanticAnalyzer {
           return 'bool';
         }
 
-        if (['==', '!=', '<', '<=', '>', '>='].includes(op)) {
+        if (['match', 'mismatch', 'under', 'atmost', 'over', 'atleast'].includes(op)) {
           if (leftType !== 'unknown' && rightType !== 'unknown' && !this.isAssignable(leftType, rightType) && !this.isAssignable(rightType, leftType)) {
             this.addError(
               'SEM006',
@@ -529,8 +529,8 @@ export class SemanticAnalyzer {
           return 'bool';
         }
 
-        // Arithmetic: +, -, *, /, %
-        if (op === '+' && (leftType === 'text' || rightType === 'text')) {
+        // Arithmetic: boost, drain, amp, split, rem
+        if (op === 'boost' && (leftType === 'text' || rightType === 'text')) {
           expr.inferredType = 'text';
           return 'text';
         }
@@ -556,31 +556,31 @@ export class SemanticAnalyzer {
       case 'CallExpression': {
         const argTypes = expr.args.map((a) => this.visitExpression(a));
 
-        // Built-in give() validation
-        if (expr.callee === 'give') {
+        // Built-in relay() validation (C++ return equivalent)
+        if (expr.callee === 'relay') {
           if (this.currentFunctionReturnType === null) {
             this.addError(
               'SEM007',
-              "'give()' can only be used inside a user-defined function.",
+              "'relay()' can only be used inside a user-defined function.",
               expr.loc.line,
               expr.loc.column,
-              'give'
+              'relay'
             );
           } else if (expr.args.length !== 1) {
             this.addError(
               'SEM008',
-              `'give()' expects 1 return value, got ${expr.args.length}.`,
+              `'relay()' expects 1 return value, got ${expr.args.length}.`,
               expr.loc.line,
               expr.loc.column,
-              'give'
+              'relay'
             );
           } else if (!this.isAssignable(this.currentFunctionReturnType, argTypes[0])) {
             this.addError(
               'SEM003',
-              `Return type mismatch: function expects '${this.currentFunctionReturnType}', but 'give()' returned '${argTypes[0]}'.`,
+              `Return type mismatch: function expects '${this.currentFunctionReturnType}', but 'relay()' returned '${argTypes[0]}'.`,
               expr.loc.line,
               expr.loc.column,
-              'give'
+              'relay'
             );
           }
           expr.inferredType = 'void';

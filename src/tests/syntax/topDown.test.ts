@@ -8,7 +8,7 @@ const cyraGrammar = GRAMMAR_PRESETS.find((g) => g.id === 'cyra-default')!;
 const exprGrammar = GRAMMAR_PRESETS.find((g) => g.id === 'cyra-expr-ll1')!;
 
 describe('Top-Down Parsers: Recursive Descent, Non-Recursive Predictive, LL(1)', () => {
-  it('accepts valid CYRA samples across all 3 top-down parsers', () => {
+  it('accepts valid Cyber-CYRA samples across all 3 top-down parsers', () => {
     const validIds = [
       'arithmetic',
       'hello-world',
@@ -37,7 +37,7 @@ describe('Top-Down Parsers: Recursive Descent, Non-Recursive Predictive, LL(1)',
   it('rejects missing semicolon, missing brace, invalid expressions, and lexical errors', () => {
     const missingSemi = `module Bad { define num x = 10 }`;
     const missingBrace = `module Bad { define num x = 10;`;
-    const badExpr = `a + * b`;
+    const badExpr = `a boost amp b`;
     const lexErr = `module Bad { define num x = 10$; }`;
 
     for (const parserId of ['recursive-descent', 'predictive', 'll1'] as const) {
@@ -59,12 +59,12 @@ describe('Top-Down Parsers: Recursive Descent, Non-Recursive Predictive, LL(1)',
 
   it('detects LL(1) FIRST/FIRST & FIRST/FOLLOW conflicts and rejects left-recursive grammar', () => {
     const ambig = GRAMMAR_PRESETS.find((g) => g.id === 'ambiguous-expr')!;
-    const lrRes = runSyntaxAnalysis('a + b', ambig, 'll1');
+    const lrRes = runSyntaxAnalysis('a boost b', ambig, 'll1');
     expect(lrRes.compatible).toBe(false);
     expect(lrRes.parsingTable.conflicts.length).toBeGreaterThan(0);
     expect(lrRes.accepted).toBe(false);
 
-    const ffConflict = parseGrammarText('S -> i E t S S\' | a\nS\' -> e S | ε\nE -> b', 'S');
+    const ffConflict = parseGrammarText("S -> i E t S S' | a\nS' -> e S | ε\nE -> b", 'S');
     const danglingElse = runSyntaxAnalysis('i b t a e a', ffConflict, 'll1');
     expect(danglingElse.parsingTable.conflicts.some((c) => c.type === 'FIRST/FOLLOW')).toBe(true);
   });

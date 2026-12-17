@@ -41,9 +41,8 @@ export const CYRA_DFA_STATES: DFAStateInfo[] = [
   { id: 'q5_esc', label: 'q5\\\nChrEsc', description: 'Escape sequence inside character literal' },
   { id: 'q5_char', label: 'q5c\nChrBody', description: 'Character read, awaiting closing quote' },
   { id: 'q5', label: 'q5\nChar', description: "Closed character literal '.'", isAccepting: true },
-  { id: 'q6', label: 'q6\nOperator', description: 'Arithmetic, relational, assignment, logical, or inc/dec operator', isAccepting: true },
-  { id: 'q6_amp', label: 'q6&\nAmp', description: 'Single & seen, expecting second &' },
-  { id: 'q6_pipe', label: 'q6|\nPipe', description: 'Single | seen, expecting second |' },
+  { id: 'q6', label: 'q6\nOperator', description: 'Cyber word operators (boost, drain, amp, match, and...) and = assignment', isAccepting: true },
+  { id: 'q_slash', label: 'q/\nSlash', description: 'Leading / seen, expecting / or * to start a comment' },
   { id: 'q7', label: 'q7\nDelimiter', description: 'Delimiter ( ) { } [ ] ; , .', isAccepting: true },
   { id: 'q8', label: 'q8\nSpace', description: 'Whitespace (space, tab, newline)', isAccepting: true },
   { id: 'q9', label: 'q9\nLineCmt', description: 'Single-line comment // ...', isAccepting: true },
@@ -85,20 +84,16 @@ export const CYRA_DFA_TRANSITIONS: DFATransitionRule[] = [
   { id: 'q5_open->qERR', from: 'q5_open', to: 'qERR', label: "'/EOF", action: 'Empty/unterminated char' },
   { id: 'q5_char->qERR', from: 'q5_char', to: 'qERR', label: "[^']", action: 'Multi-char/unterminated' },
 
-  // Operators & Comments
-  { id: 'q0->q6', from: 'q0', to: 'q6', label: '+ - * / % = ! < >', action: 'Begin operator' },
-  { id: 'q6->q6', from: 'q6', to: 'q6', label: '= + -', action: 'Longest-match 2-char op' },
-  { id: 'q0->q6_amp', from: 'q0', to: 'q6_amp', label: '&', action: 'Begin logical AND' },
-  { id: 'q6_amp->q6', from: 'q6_amp', to: 'q6', label: '&', action: 'Accept &&' },
-  { id: 'q6_amp->qERR', from: 'q6_amp', to: 'qERR', label: '[^&]', action: 'Invalid single &' },
-  { id: 'q0->q6_pipe', from: 'q0', to: 'q6_pipe', label: '|', action: 'Begin logical OR' },
-  { id: 'q6_pipe->q6', from: 'q6_pipe', to: 'q6', label: '|', action: 'Accept ||' },
-  { id: 'q6_pipe->qERR', from: 'q6_pipe', to: 'qERR', label: '[^|]', action: 'Invalid single |' },
+  // Operators & Comments (Pure Cyber-CYRA)
+  { id: 'q0->q6', from: 'q0', to: 'q6', label: '=', action: 'Accept assignment =' },
+  { id: 'q1->q6', from: 'q1', to: 'q6', label: 'boost/match/and/bump...', action: 'Classify Cyber word operator' },
+  { id: 'q0->q_slash', from: 'q0', to: 'q_slash', label: '/', action: 'Check comment start' },
+  { id: 'q_slash->qERR', from: 'q_slash', to: 'qERR', label: '[^/*]', action: "Legacy '/' rejected (use split)" },
 
   // Comments from /
-  { id: 'q6->q9', from: 'q6', to: 'q9', label: '//', action: 'Enter line comment' },
+  { id: 'q_slash->q9', from: 'q_slash', to: 'q9', label: '/', action: 'Enter line comment //' },
   { id: 'q9->q9', from: 'q9', to: 'q9', label: '[^\\n]', action: 'Skip comment char' },
-  { id: 'q6->q10', from: 'q6', to: 'q10', label: '/*', action: 'Enter block comment' },
+  { id: 'q_slash->q10', from: 'q_slash', to: 'q10', label: '*', action: 'Enter block comment /*' },
   { id: 'q10->q10', from: 'q10', to: 'q10', label: '[^*]', action: 'Skip block comment' },
   { id: 'q10->q11', from: 'q10', to: 'q11', label: '*', action: 'Potential block end' },
   { id: 'q11->q11', from: 'q11', to: 'q11', label: '*', action: 'Stay in block end' },
@@ -165,15 +160,15 @@ export const LEXICAL_DFA_VIEWS: LexicalDFAView[] = [
   },
   {
     id: 'operators',
-    label: '05. Operators (+, >=, &&, ||)',
-    description: 'Handles single-char and longest-match 2-char operators plus logical && and ||.',
-    states: ['q0', 'q6', 'q6_amp', 'q6_pipe', 'qERR'],
+    label: '05. Operators (=, boost, match, and, bump)',
+    description: 'Recognizes assignment = and Cyber word operators (boost, drain, amp, split, match, and, bump...).',
+    states: ['q0', 'q1', 'q6'],
   },
   {
     id: 'comments',
     label: '06. Comments (// and /* */)',
     description: 'Skips single-line // and block /* ... */ comments (with unterminated check).',
-    states: ['q0', 'q6', 'q9', 'q10', 'q11', 'q12', 'qERR'],
+    states: ['q0', 'q_slash', 'q9', 'q10', 'q11', 'q12', 'qERR'],
   },
   {
     id: 'delimiters',
@@ -185,7 +180,7 @@ export const LEXICAL_DFA_VIEWS: LexicalDFAView[] = [
     id: 'errors',
     label: '08. Error Trap Transitions (qERR)',
     description: 'Shows all transitions leading into the rejection/error trap state qERR.',
-    states: ['q0', 'q2', 'q2_dot', 'q3', 'q4_open', 'q5_open', 'q5_char', 'q6_amp', 'q6_pipe', 'q10', 'q11', 'qERR'],
+    states: ['q0', 'q2', 'q2_dot', 'q3', 'q4_open', 'q5_open', 'q5_char', 'q_slash', 'q10', 'q11', 'qERR'],
   },
   {
     id: 'complete',

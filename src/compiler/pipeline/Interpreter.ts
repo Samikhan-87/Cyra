@@ -171,63 +171,52 @@ export class CyraInterpreter {
         return this.evalExpr(expr.expression);
       case 'UnaryExpression': {
         const v = this.evalExpr(expr.operand);
-        if (expr.operator === '!') return !v;
-        if (expr.operator === '-') return -Number(v);
+        if (expr.operator === 'invert') return !v;
+        if (expr.operator === 'drain') return -Number(v);
         return +Number(v);
       }
       case 'UpdateExpression': {
         const cur = Number(this.getVar(expr.operand.name) ?? 0);
-        const next = expr.operator === '++' ? cur + 1 : cur - 1;
+        const next = expr.operator === 'bump' ? cur + 1 : cur - 1;
         this.updateVar(expr.operand.name, next);
         return expr.prefix ? next : cur;
       }
       case 'AssignmentExpression': {
         const rhs = this.evalExpr(expr.value);
-        if (expr.operator === '=') {
-          this.updateVar(expr.target, rhs);
-          return rhs;
-        }
-        const cur = Number(this.getVar(expr.target) ?? 0);
-        const rNum = Number(rhs);
-        let next = cur;
-        if (expr.operator === '+=') next = cur + rNum;
-        if (expr.operator === '-=') next = cur - rNum;
-        if (expr.operator === '*=') next = cur * rNum;
-        if (expr.operator === '/=') next = cur / rNum;
-        this.updateVar(expr.target, next);
-        return next;
+        this.updateVar(expr.target, rhs);
+        return rhs;
       }
       case 'BinaryExpression': {
         const l = this.evalExpr(expr.left);
         const r = this.evalExpr(expr.right);
         switch (expr.operator) {
-          case '+':
+          case 'boost':
             return typeof l === 'string' || typeof r === 'string'
               ? `${String(l)}${String(r)}`
               : Number(l) + Number(r);
-          case '-':
+          case 'drain':
             return Number(l) - Number(r);
-          case '*':
+          case 'amp':
             return Number(l) * Number(r);
-          case '/':
+          case 'split':
             return Number(l) / Number(r);
-          case '%':
+          case 'rem':
             return Number(l) % Number(r);
-          case '==':
+          case 'match':
             return l === r;
-          case '!=':
+          case 'mismatch':
             return l !== r;
-          case '<':
+          case 'under':
             return Number(l) < Number(r);
-          case '<=':
+          case 'atmost':
             return Number(l) <= Number(r);
-          case '>':
+          case 'over':
             return Number(l) > Number(r);
-          case '>=':
+          case 'atleast':
             return Number(l) >= Number(r);
-          case '&&':
+          case 'and':
             return Boolean(l) && Boolean(r);
-          case '||':
+          case 'or':
             return Boolean(l) || Boolean(r);
         }
         return null;
@@ -238,13 +227,13 @@ export class CyraInterpreter {
           this.output.push(args.map((a) => String(a)).join(' '));
           return null;
         }
-        if (expr.callee === 'give') {
+        if (expr.callee === 'relay') {
           throw new ReturnSignal(args[0]);
         }
-        if (expr.callee === 'length') {
+        if (expr.callee === 'span') {
           return String(args[0] ?? '').length;
         }
-        if (expr.callee === 'toText') {
+        if (expr.callee === 'encode') {
           return String(args[0] ?? '');
         }
         if (expr.callee === 'ask') {

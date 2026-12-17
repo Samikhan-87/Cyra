@@ -27,28 +27,28 @@ function isNumericLiteral(val?: string): boolean {
 
 function evalBinaryConstant(a: number, op: string, b: number): string | null {
   switch (op) {
-    case '+':
+    case 'boost':
       return String(a + b);
-    case '-':
+    case 'drain':
       return String(a - b);
-    case '*':
+    case 'amp':
       return String(a * b);
-    case '/':
+    case 'split':
       return b !== 0 ? String(Number.isInteger(a) && Number.isInteger(b) ? Math.trunc(a / b) : a / b) : null;
-    case '%':
+    case 'rem':
       return b !== 0 ? String(a % b) : null;
-    case '==':
-      return String(a === b);
-    case '!=':
-      return String(a !== b);
-    case '<':
-      return String(a < b);
-    case '<=':
-      return String(a <= b);
-    case '>':
-      return String(a > b);
-    case '>=':
-      return String(a >= b);
+    case 'match':
+      return a === b ? 'allow' : 'deny';
+    case 'mismatch':
+      return a !== b ? 'allow' : 'deny';
+    case 'under':
+      return a < b ? 'allow' : 'deny';
+    case 'atmost':
+      return a <= b ? 'allow' : 'deny';
+    case 'over':
+      return a > b ? 'allow' : 'deny';
+    case 'atleast':
+      return a >= b ? 'allow' : 'deny';
     default:
       return null;
   }
@@ -120,7 +120,7 @@ export class Optimizer {
       // Algebraic Simplification
       if (inst.op === 'BINARY' && inst.result && inst.arg1 && inst.arg2 && inst.operator) {
         const oldText = inst.text;
-        if ((inst.operator === '+' && inst.arg2 === '0') || (inst.operator === '-' && inst.arg2 === '0')) {
+        if ((inst.operator === 'boost' && inst.arg2 === '0') || (inst.operator === 'drain' && inst.arg2 === '0')) {
           inst.op = 'ASSIGN';
           inst.operator = undefined;
           inst.arg2 = undefined;
@@ -131,7 +131,7 @@ export class Optimizer {
             after: inst.text,
             reason: `Identity operation (${inst.operator} 0) simplified.`,
           });
-        } else if (inst.operator === '*' && inst.arg2 === '1') {
+        } else if (inst.operator === 'amp' && inst.arg2 === '1') {
           inst.op = 'ASSIGN';
           inst.operator = undefined;
           inst.arg2 = undefined;
@@ -140,9 +140,9 @@ export class Optimizer {
             pass: 'Algebraic Simplification',
             before: oldText,
             after: inst.text,
-            reason: `Multiplicative identity (* 1) simplified.`,
+            reason: `Multiplicative identity (amp 1) simplified.`,
           });
-        } else if (inst.operator === '*' && (inst.arg2 === '0' || inst.arg1 === '0')) {
+        } else if (inst.operator === 'amp' && (inst.arg2 === '0' || inst.arg1 === '0')) {
           inst.op = 'ASSIGN';
           inst.arg1 = '0';
           inst.operator = undefined;

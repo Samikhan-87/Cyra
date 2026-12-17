@@ -42,8 +42,8 @@ export class TargetCodeGenerator {
     if (!val) return false;
     return (
       /^-?\d+(\.\d+)?$/.test(val) ||
-      val === 'true' ||
-      val === 'false' ||
+      val === 'allow' ||
+      val === 'deny' ||
       val.startsWith('"') ||
       val.startsWith("'")
     );
@@ -51,31 +51,31 @@ export class TargetCodeGenerator {
 
   private mapBinaryOp(op: string): string {
     switch (op) {
-      case '+':
+      case 'boost':
         return 'ADD';
-      case '-':
+      case 'drain':
         return 'SUB';
-      case '*':
+      case 'amp':
         return 'MUL';
-      case '/':
+      case 'split':
         return 'DIV';
-      case '%':
+      case 'rem':
         return 'MOD';
-      case '==':
+      case 'match':
         return 'CMPEQ';
-      case '!=':
+      case 'mismatch':
         return 'CMPNE';
-      case '<':
+      case 'under':
         return 'CMPLT';
-      case '<=':
+      case 'atmost':
         return 'CMPLE';
-      case '>':
+      case 'over':
         return 'CMPGT';
-      case '>=':
+      case 'atleast':
         return 'CMPGE';
-      case '&&':
+      case 'and':
         return 'AND';
-      case '||':
+      case 'or':
         return 'OR';
       default:
         return 'OP';
@@ -132,7 +132,7 @@ export class TargetCodeGenerator {
           if (inst.result && inst.arg1 && inst.operator) {
             const rDest = this.getReg(inst.result);
             const rSrc = this.isLiteral(inst.arg1) ? inst.arg1 : this.getReg(inst.arg1);
-            this.emit(inst.operator === '!' ? 'NOT' : 'NEG', `${rDest}, ${rSrc}`, inst.text);
+            this.emit(inst.operator === 'invert' ? 'NOT' : 'NEG', `${rDest}, ${rSrc}`, inst.text);
           }
           break;
         }

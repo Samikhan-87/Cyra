@@ -33,23 +33,19 @@ class ParseError extends Error {
 
 const PRECEDENCE: Record<string, number> = {
   '=': 1,
-  '+=': 1,
-  '-=': 1,
-  '*=': 1,
-  '/=': 1,
-  '||': 2,
-  '&&': 3,
-  '==': 4,
-  '!=': 4,
-  '<': 5,
-  '<=': 5,
-  '>': 5,
-  '>=': 5,
-  '+': 6,
-  '-': 6,
-  '*': 7,
-  '/': 7,
-  '%': 7,
+  or: 2,
+  and: 3,
+  match: 4,
+  mismatch: 4,
+  under: 5,
+  atmost: 5,
+  over: 5,
+  atleast: 5,
+  boost: 6,
+  drain: 6,
+  amp: 7,
+  split: 7,
+  rem: 7,
 };
 
 export class Parser {
@@ -164,7 +160,7 @@ export class Parser {
       if (!tok) return;
       if (
         tok.type === 'KEYWORD' &&
-        ['module', 'define', 'guard', 'fallback', 'while', 'for'].includes(tok.lexeme)
+        ['module', 'define', 'guard', 'fallback', 'cycle', 'scan'].includes(tok.lexeme)
       ) {
         return;
       }
@@ -262,9 +258,9 @@ export class Parser {
           return this.parseDeclaration();
         case 'guard':
           return this.parseGuardStatement();
-        case 'while':
+        case 'cycle':
           return this.parseWhileStatement();
-        case 'for':
+        case 'scan':
           return this.parseForStatement();
         case 'fallback': {
           this.reportError(
@@ -373,7 +369,7 @@ export class Parser {
 
   private parseWhileStatement(): WhileStmtNode {
     this.rulesApplied.add('WhileStmt');
-    const whileTok = this.consume('KEYWORD', "'while'", 'while');
+    const whileTok = this.consume('KEYWORD', "'cycle'", 'cycle');
     this.consume('DELIMITER', "'('", '(');
     const condition = this.parseExpression(0);
     this.consume('DELIMITER', "')'", ')');
@@ -389,7 +385,7 @@ export class Parser {
 
   private parseForStatement(): ForStmtNode {
     this.rulesApplied.add('ForStmt');
-    const forTok = this.consume('KEYWORD', "'for'", 'for');
+    const forTok = this.consume('KEYWORD', "'scan'", 'scan');
     this.consume('DELIMITER', "'('", '(');
 
     let initializer: VarDeclNode | ExpressionNode | null = null;
@@ -470,8 +466,8 @@ export class Parser {
       const tok = this.peek();
       if (!tok) break;
 
-      // Postfix ++ / --
-      if (tok.type === 'OPERATOR' && (tok.lexeme === '++' || tok.lexeme === '--')) {
+      // Postfix bump / drop (equivalent to ++ / --)
+      if (tok.type === 'OPERATOR' && (tok.lexeme === 'bump' || tok.lexeme === 'drop')) {
         if (left.kind !== 'Identifier') {
           this.reportError(
             'SYN005',
@@ -499,7 +495,7 @@ export class Parser {
       if (prec === undefined || prec < minPrecedence) break;
 
       const opTok = this.advance();
-      const isRightAssoc = ['=', '+=', '-=', '*=', '/='].includes(opTok.lexeme);
+      const isRightAssoc = opTok.lexeme === '=';
       const nextMinPrec = isRightAssoc ? prec : prec + 1;
       const right = this.parseExpression(nextMinPrec);
 
@@ -516,7 +512,7 @@ export class Parser {
         }
         left = this.countNode({
           kind: 'AssignmentExpression',
-          operator: opTok.lexeme as '=' | '+=' | '-=' | '*=' | '/=',
+          operator: '=',
           target: left.kind === 'Identifier' ? left.name : '<invalid>',
           value: right,
           loc: left.loc,
@@ -543,10 +539,10 @@ export class Parser {
       throw new ParseError('Unexpected EOF');
     }
 
-    // Unary operators: !, -, +, ++, --
-    if (tok.type === 'OPERATOR' && ['!', '-', '+', '++', '--'].includes(tok.lexeme)) {
+    // Unary operators: invert, drain, boost, bump, drop
+    if (tok.type === 'OPERATOR' && ['invert', 'drain', 'boost', 'bump', 'drop'].includes(tok.lexeme)) {
       this.advance();
-      if (tok.lexeme === '++' || tok.lexeme === '--') {
+      if (tok.lexeme === 'bump' || tok.lexeme === 'drop') {
         const operand = this.parsePrefix();
         if (operand.kind !== 'Identifier') {
           this.reportError(
@@ -637,7 +633,7 @@ export class Parser {
         kind: 'Literal',
         valueType: 'bool',
         raw: tok.lexeme,
-        value: tok.lexeme === 'true',
+        value: tok.lexeme === 'allow',
         loc: { line: tok.line, column: tok.column },
       });
     }

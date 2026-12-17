@@ -18,7 +18,7 @@ describe('Grammar Model, Validation, FIRST/FOLLOW & Transformations', () => {
     expect(ff.nullable['E']).toBe(false);
     expect(ff.first['E']).toEqual(expect.arrayContaining(['(', 'id', 'int']));
     expect(ff.follow['E']).toEqual(expect.arrayContaining(['$', ')']));
-    expect(ff.follow['T']).toEqual(expect.arrayContaining(['+', '-', '$', ')']));
+    expect(ff.follow['T']).toEqual(expect.arrayContaining(['boost', 'drain', '$', ')']));
   });
 
   it('detects and eliminates immediate left recursion and common prefixes', () => {

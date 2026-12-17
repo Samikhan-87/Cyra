@@ -52,13 +52,13 @@ export const CYRA_EBNF_GRAMMAR: GrammarRule[] = [
   },
   {
     nonTerminal: 'WhileStmt',
-    production: '"while" "(" Expression ")" Block',
-    description: 'Condition-controlled loop',
+    production: '"cycle" "(" Expression ")" Block',
+    description: 'Condition-controlled loop (C++ while)',
   },
   {
     nonTerminal: 'ForStmt',
-    production: '"for" "(" ( VarDecl | ExprStmt | ";" ) Expression? ";" Expression? ")" Block',
-    description: 'Counter-controlled loop',
+    production: '"scan" "(" ( VarDecl | ExprStmt | ";" ) Expression? ";" Expression? ")" Block',
+    description: 'Counter-controlled loop (C++ for)',
   },
   {
     nonTerminal: 'Block',

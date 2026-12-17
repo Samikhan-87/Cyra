@@ -127,7 +127,7 @@ export interface UnaryExprNode {
 
 export interface UpdateExprNode {
   kind: 'UpdateExpression';
-  operator: '++' | '--';
+  operator: 'bump' | 'drop';
   operand: IdentifierNode;
   prefix: boolean;
   inferredType?: CyraType;
@@ -136,7 +136,7 @@ export interface UpdateExprNode {
 
 export interface AssignExprNode {
   kind: 'AssignmentExpression';
-  operator: '=' | '+=' | '-=' | '*=' | '/=';
+  operator: '=';
   target: string;
   value: ExpressionNode;
   inferredType?: CyraType;

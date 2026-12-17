@@ -14,7 +14,9 @@ import {
   CYRA_BOOLEAN_LITERALS,
   CYRA_DATA_TYPES,
   CYRA_KEYWORDS,
+  CYRA_WORD_OPERATORS,
   DELIMITERS,
+  DEPRECATED_SYMBOL_SUGGESTIONS,
   OPERATOR_CATEGORIES,
   type TokenType,
 } from './TokenTypes';
@@ -195,19 +197,25 @@ export class Lexer {
         }
 
         let tokenType: TokenType = 'IDENTIFIER';
+        let finalState = 'q1';
         if (CYRA_KEYWORDS.has(lexeme)) {
           tokenType = 'KEYWORD';
         } else if (CYRA_DATA_TYPES.has(lexeme)) {
           tokenType = 'DATA_TYPE';
         } else if (CYRA_BOOLEAN_LITERALS.has(lexeme)) {
           tokenType = 'BOOLEAN';
+        } else if (CYRA_WORD_OPERATORS.has(lexeme)) {
+          tokenType = 'OPERATOR';
+          finalState = 'q6';
+          this.traversedStates.add('q6');
+          this.traversedEdges.add('q1->q6');
         }
 
-        this.addToken(tokenType, lexeme, startLine, startCol, startOffset, this.pos, 'q1');
+        this.addToken(tokenType, lexeme, startLine, startCol, startOffset, this.pos, finalState);
         this.recordTransition(
-          'q0',
-          'q1',
-          lexeme[0],
+          finalState === 'q6' ? 'q1' : 'q0',
+          finalState,
+          lexeme,
           `Recognized ${tokenType}`,
           lexeme,
           tokenType,
@@ -543,7 +551,7 @@ export class Lexer {
         continue;
       }
 
-      // 6. Comments & Division (/ , // , /* , /=)
+      // 6. Comments (// and /* */); standalone / is rejected in Pure Cyber-CYRA (use 'split')
       if (ch === '/') {
         const next = this.peek(1);
         if (next === '/') {
@@ -551,17 +559,17 @@ export class Lexer {
           this.advance();
           this.advance();
           let comment = '//';
-          this.traversedStates.add('q6');
-          this.traversedEdges.add('q0->q6');
+          this.traversedStates.add('q_slash');
+          this.traversedEdges.add('q0->q_slash');
           this.traversedStates.add('q9');
-          this.traversedEdges.add('q6->q9');
+          this.traversedEdges.add('q_slash->q9');
           while (this.pos < this.source.length && this.peek() !== '\n') {
             comment += this.advance();
             this.traversedEdges.add('q9->q9');
           }
           this.commentsSkipped++;
           this.recordTransition(
-            'q6',
+            'q_slash',
             'q9',
             '//',
             'Skipped single-line comment',
@@ -578,10 +586,10 @@ export class Lexer {
           this.advance();
           this.advance();
           let comment = '/*';
-          this.traversedStates.add('q6');
-          this.traversedEdges.add('q0->q6');
+          this.traversedStates.add('q_slash');
+          this.traversedEdges.add('q0->q_slash');
           this.traversedStates.add('q10');
-          this.traversedEdges.add('q6->q10');
+          this.traversedEdges.add('q_slash->q10');
           let closed = false;
 
           while (this.pos < this.source.length) {
@@ -644,113 +652,90 @@ export class Lexer {
           );
           continue;
         }
-      }
 
-      // 7. Logical && and ||
-      if (ch === '&') {
-        this.advance();
-        this.traversedStates.add('q6_amp');
-        this.traversedEdges.add('q0->q6_amp');
-        if (this.peek() === '&') {
-          this.advance();
-          this.traversedStates.add('q6');
-          this.traversedEdges.add('q6_amp->q6');
-          this.addToken('OPERATOR', '&&', startLine, startCol, startOffset, this.pos, 'q6');
-          this.recordTransition('q6_amp', 'q6', '&&', 'Recognized logical AND', '&&', 'OPERATOR', startLine, startCol);
-        } else {
-          this.recordTransition(
-            'q6_amp',
-            'qERR',
-            this.peek(),
-            'Invalid single & operator',
-            '&',
-            'LEXICAL_ERROR',
-            startLine,
-            startCol,
-            true
-          );
-          this.addError(
-            'LEX001',
-            "Unexpected character '&'. CYRA uses '&&' for logical AND.",
-            startLine,
-            startCol,
-            '&',
-            "Use '&&' for logical AND."
-          );
-        }
-        continue;
-      }
-
-      if (ch === '|') {
-        this.advance();
-        this.traversedStates.add('q6_pipe');
-        this.traversedEdges.add('q0->q6_pipe');
-        if (this.peek() === '|') {
-          this.advance();
-          this.traversedStates.add('q6');
-          this.traversedEdges.add('q6_pipe->q6');
-          this.addToken('OPERATOR', '||', startLine, startCol, startOffset, this.pos, 'q6');
-          this.recordTransition('q6_pipe', 'q6', '||', 'Recognized logical OR', '||', 'OPERATOR', startLine, startCol);
-        } else {
-          this.recordTransition(
-            'q6_pipe',
-            'qERR',
-            this.peek(),
-            'Invalid single | operator',
-            '|',
-            'LEXICAL_ERROR',
-            startLine,
-            startCol,
-            true
-          );
-          this.addError(
-            'LEX001',
-            "Unexpected character '|'. CYRA uses '||' for logical OR.",
-            startLine,
-            startCol,
-            '|',
-            "Use '||' for logical OR."
-          );
-        }
-        continue;
-      }
-
-      // 8. Two-character & single-character operators (longest match)
-      const twoChar = ch + this.peek(1);
-      if (OPERATOR_CATEGORIES[twoChar]) {
-        this.advance();
-        this.advance();
-        this.traversedStates.add('q6');
-        this.traversedEdges.add('q0->q6');
-        this.traversedEdges.add('q6->q6');
-        this.addToken('OPERATOR', twoChar, startLine, startCol, startOffset, this.pos, 'q6');
+        // Reject '/' and '/=' as legacy symbol operators
+        const badSlash = next === '=' ? (this.advance(), this.advance(), '/=') : this.advance();
+        this.traversedStates.add('q_slash');
+        this.traversedEdges.add('q0->q_slash');
         this.recordTransition(
-          'q6',
-          'q6',
-          twoChar,
-          `Longest-match ${OPERATOR_CATEGORIES[twoChar]} operator`,
-          twoChar,
-          'OPERATOR',
+          'q_slash',
+          'qERR',
+          badSlash,
+          `Legacy operator '${badSlash}' rejected`,
+          badSlash,
+          'LEXICAL_ERROR',
           startLine,
-          startCol
+          startCol,
+          true
+        );
+        this.addError(
+          'LEX001',
+          `Legacy operator '${badSlash}' is not allowed in Cyber-CYRA.`,
+          startLine,
+          startCol,
+          badSlash,
+          DEPRECATED_SYMBOL_SUGGESTIONS[badSlash]
         );
         continue;
       }
 
-      if (OPERATOR_CATEGORIES[ch]) {
+      // 7. Reject legacy C++ 2-char & 1-char symbol operators (except single '=')
+      const twoChar = ch + this.peek(1);
+      if (DEPRECATED_SYMBOL_SUGGESTIONS[twoChar]) {
+        this.advance();
+        this.advance();
+        this.recordTransition(
+          'q0',
+          'qERR',
+          twoChar,
+          `Legacy symbol '${twoChar}' rejected`,
+          twoChar,
+          'LEXICAL_ERROR',
+          startLine,
+          startCol,
+          true
+        );
+        this.addError(
+          'LEX001',
+          `Legacy operator '${twoChar}' is not allowed in Cyber-CYRA.`,
+          startLine,
+          startCol,
+          twoChar,
+          DEPRECATED_SYMBOL_SUGGESTIONS[twoChar]
+        );
+        continue;
+      }
+
+      if (ch === '=') {
         this.advance();
         this.traversedStates.add('q6');
         this.traversedEdges.add('q0->q6');
-        this.addToken('OPERATOR', ch, startLine, startCol, startOffset, this.pos, 'q6');
+        this.addToken('OPERATOR', '=', startLine, startCol, startOffset, this.pos, 'q6');
+        this.recordTransition('q0', 'q6', '=', 'Recognized ASSIGNMENT operator', '=', 'OPERATOR', startLine, startCol);
+        continue;
+      }
+
+      if (DEPRECATED_SYMBOL_SUGGESTIONS[ch] || ch === '&' || ch === '|') {
+        this.advance();
+        const suggestion = DEPRECATED_SYMBOL_SUGGESTIONS[ch] ?? "Use Cyber word operators ('and', 'or', 'invert').";
         this.recordTransition(
           'q0',
-          'q6',
+          'qERR',
           ch,
-          `Recognized ${OPERATOR_CATEGORIES[ch]} operator`,
+          `Legacy symbol '${ch}' rejected`,
           ch,
-          'OPERATOR',
+          'LEXICAL_ERROR',
           startLine,
-          startCol
+          startCol,
+          true
+        );
+        this.addError(
+          'LEX001',
+          `Legacy symbol '${ch}' is not allowed in Cyber-CYRA.`,
+          startLine,
+          startCol,
+          ch,
+          suggestion
         );
         continue;
       }

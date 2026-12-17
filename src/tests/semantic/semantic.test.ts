@@ -9,14 +9,14 @@ function analyzeSource(src: string) {
   return new SemanticAnalyzer().analyze(parse.ast!);
 }
 
-describe('CYRA Semantic Analyzer', () => {
-  it('builds symbol table and validates valid declarations and scopes', () => {
+describe('CYRA Semantic Analyzer (Pure Cyber-CYRA)', () => {
+  it('builds symbol table and validates valid declarations, relay(), and scopes', () => {
     const src = `
       module Valid {
         define num a = 10;
         define dec b = a;
         define num inc(num n) {
-          give(n + 1);
+          relay(n boost 1);
         }
         define num res = inc(a);
         emit(res);
