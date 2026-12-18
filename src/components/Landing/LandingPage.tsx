@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import {
   ArrowRight,
@@ -101,9 +101,11 @@ export function LandingPage({ onLaunchStudio }: LandingPageProps) {
   const [guideTab, setGuideTab] = useState<GuideTab>('reserved');
   const [activeNav, setActiveNav] = useState<NavSectionId>('home');
   const heroRef = useRef<HTMLElement>(null);
+  const clickLockUntilRef = useRef<number>(0);
 
   const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, id: NavSectionId) => {
     e.preventDefault();
+    clickLockUntilRef.current = Date.now() + 750;
     setActiveNav(id);
     if (id === 'home') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -111,6 +113,47 @@ export function LandingPage({ onLaunchStudio }: LandingPageProps) {
     }
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  useEffect(() => {
+    let rafId = 0;
+
+    const updateActiveOnScroll = () => {
+      rafId = 0;
+      if (Date.now() < clickLockUntilRef.current) return;
+
+      if (window.scrollY < 140) {
+        setActiveNav((prev) => (prev === 'home' ? prev : 'home'));
+        return;
+      }
+
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40) {
+        setActiveNav((prev) => (prev === 'pipeline' ? prev : 'pipeline'));
+        return;
+      }
+
+      let next: NavSectionId = 'home';
+      for (let i = NAV_ITEMS.length - 1; i >= 0; i--) {
+        const id = NAV_ITEMS[i].id;
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= 160) {
+          next = id;
+          break;
+        }
+      }
+      setActiveNav((prev) => (prev === next ? prev : next));
+    };
+
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(updateActiveOnScroll);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const { scrollYProgress } = useScroll({
     target: heroRef,
