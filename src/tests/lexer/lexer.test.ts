@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Lexer } from '../../compiler/lexer/Lexer';
+import { CyraCompiler } from '../../compiler/pipeline/Compiler';
 import {
   buildProgramDFAViews,
   buildProgramTokenDFA,
@@ -172,7 +173,8 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
     expect(token0Dot).toContain('define');
     expect(fullProgDot).toContain('sami');
     expect(fullProgDot).toContain('777');
-    expect(fullProgDot).toContain('LEXICAL_ERROR');
+    expect(fullProgDot).toContain('LEXICAL ERROR');
+    expect(fullProgDot).toContain('qERR');
 
     // Legacy category-level state focus helper remains functional
     const lexemes = extractStateLexemes(progB);
@@ -201,5 +203,40 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
       'cycle',
       'scan',
     ]);
+  });
+
+  it('generates all tokens cleanly on syntax errors and routes lexical errors to qERR in DFA', () => {
+    // 1. Syntax-error program (missing semicolon): 0 lexical errors, all tokens produced, no DFA errors
+    const syntaxErrComp = CyraCompiler.compile('module Bad { define num x = 10 }', false);
+    expect(syntaxErrComp.lexer.errors).toHaveLength(0);
+    expect(syntaxErrComp.lexer.tokens.map((t) => t.lexeme)).toEqual([
+      'module',
+      'Bad',
+      '{',
+      'define',
+      'num',
+      'x',
+      '=',
+      '10',
+      '}',
+    ]);
+    expect(syntaxErrComp.parser?.errors.length ?? 0).toBeGreaterThan(0);
+    const cleanDfa = buildProgramTokenDFA(syntaxErrComp.lexer);
+    expect(cleanDfa.states.some((s) => s.isError)).toBe(false);
+
+    // 2. Lexical-error program: explicit qERR states + 'program-errors' view + DOT error transitions
+    const lexErrRes = new Lexer('module Bad { define num x = 10 + @; }').tokenize();
+    expect(lexErrRes.errors.length).toBeGreaterThanOrEqual(2);
+    const errDfa = buildProgramTokenDFA(lexErrRes);
+    const errStateIds = errDfa.states.filter((s) => s.isError).map((s) => s.id);
+    expect(errStateIds).toContain('qERR1');
+    expect(errStateIds).toContain('qERR2');
+
+    const views = buildProgramDFAViews(lexErrRes);
+    expect(views.some((v) => v.id === 'program-errors')).toBe(true);
+    const errDot = generateProgramDFADot(errDfa, 'program-errors');
+    expect(errDot).toContain('qERR1');
+    expect(errDot).toContain('qERR2');
+    expect(errDot).toContain('LEXICAL ERROR');
   });
 });

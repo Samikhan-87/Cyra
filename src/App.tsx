@@ -258,6 +258,9 @@ export function App() {
 
   const lexer = compilation?.lexer ?? null;
   const summary = lexer?.summary;
+  const lexicalErrors = lexer?.errors ?? [];
+  const syntaxErrors = compilation?.parser?.errors ?? [];
+  const hasLexicalErrors = lexicalErrors.length > 0;
 
   const stateLexemes = useMemo(() => extractStateLexemes(lexer), [lexer]);
   const programDFA = useMemo(() => buildProgramTokenDFA(lexer), [lexer]);
@@ -272,7 +275,7 @@ export function App() {
   const dfaDropdownOptions: GlassDropdownOption<LexicalDFAViewId>[] = useMemo(
     () =>
       dfaViews.map((view) => {
-        const isErr = view.badge === 'Error';
+        const isErr = view.badge === 'Error' || view.badge === 'LEXICAL ERROR';
         const isExec = view.id === 'execution';
         const isComplete = view.id === 'complete';
         return {
@@ -307,6 +310,15 @@ export function App() {
   );
 
   const activeChainEdgeSet = useMemo(() => {
+    if (dfaMode === 'program-errors') {
+      const set = new Set<string>();
+      for (const ch of programDFA.chains) {
+        if (ch.isError) {
+          for (const eid of ch.edgeIds) set.add(eid);
+        }
+      }
+      return set;
+    }
     if (!dfaMode.startsWith('token:')) return null;
     const idx = Number(dfaMode.slice('token:'.length));
     const chain = programDFA.chains[idx];
@@ -489,17 +501,25 @@ export function App() {
                   ? 'bg-[#8B7CFF]/15 border-[#A79BFF]/30 text-[#D8D2FF]'
                   : !compilation
                     ? 'bg-white/[0.03] border-white/10 text-zinc-300'
-                    : compilation.success
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-red-500/10 border-red-500/30 text-red-300'
+                    : activePhase === 'lexical'
+                      ? hasLexicalErrors
+                        ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : compilation.success
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-red-500/10 border-red-500/30 text-red-300'
               }`}
             >
               {activePhaseMeta.comingSoon
                 ? 'Coming Soon'
                 : compilation
-                  ? compilation.success
-                    ? 'Completed'
-                    : `${compilation.diagnostics.length} Error(s)`
+                  ? activePhase === 'lexical'
+                    ? hasLexicalErrors
+                      ? `${lexicalErrors.length} Lexical Error(s)`
+                      : `Lexical Passed · ${lexer?.tokens.length ?? 0} Tokens`
+                    : compilation.success
+                      ? 'Completed'
+                      : `${compilation.diagnostics.length} Error(s)`
                   : 'Ready'}
             </span>
           </div>
@@ -524,9 +544,19 @@ export function App() {
             accent="text-emerald-300"
           />
           <TickerItem
-            label="ERRORS"
-            value={String(compilation?.diagnostics.length ?? 0)}
-            accent={(compilation?.diagnostics.length ?? 0) > 0 ? 'text-red-400' : 'text-emerald-400'}
+            label={activePhase === 'lexical' ? 'LEX ERRORS' : 'ERRORS'}
+            value={String(
+              activePhase === 'lexical'
+                ? lexicalErrors.length
+                : (compilation?.diagnostics.length ?? 0)
+            )}
+            accent={
+              (activePhase === 'lexical'
+                ? lexicalErrors.length
+                : (compilation?.diagnostics.length ?? 0)) > 0
+                ? 'text-red-400'
+                : 'text-emerald-400'
+            }
           />
           <TickerItem
             label="TIME"
@@ -645,13 +675,23 @@ export function App() {
               </section>
 
               {/* Token Table Card */}
-              <section className="glass-card rounded-2xl p-5">
-                <div className="flex items-center justify-between mb-3">
+              <section className="glass-card rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
                   <h3 className="text-base font-semibold text-white">Token Table</h3>
                   <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-400">
                     {lexer ? `${lexer.tokens.length} records` : '0 records'}
                   </span>
                 </div>
+
+                {hasLexicalErrors && (
+                  <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 flex items-center gap-2 text-xs text-red-200">
+                    <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>
+                      {lexicalErrors.length} lexical error(s) encountered during scanning — invalid lexemes routed to{' '}
+                      <code className="font-mono text-red-300">qERR</code> (valid tokens shown below).
+                    </span>
+                  </div>
+                )}
 
                 <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
                   <table className="w-full text-left border-collapse text-[13px]">
@@ -709,10 +749,38 @@ export function App() {
                       Generated graph using Graphviz (Viz.js)
                     </p>
                   </div>
-                  <span className="px-3 py-1 rounded-full glass-btn-dark text-xs text-zinc-300">
-                    {lexer ? 'DFA generated · path highlighted' : 'Waiting for input'}
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs border ${
+                      hasLexicalErrors
+                        ? 'bg-red-500/10 border-red-500/30 text-red-300 font-medium'
+                        : 'glass-btn-dark text-zinc-300'
+                    }`}
+                  >
+                    {hasLexicalErrors
+                      ? `Lexical Error · qERR (${lexicalErrors.length})`
+                      : lexer
+                        ? `DFA generated · ${programDFA.states.length} states`
+                        : 'Waiting for input'}
                   </span>
                 </div>
+
+                {hasLexicalErrors && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 flex flex-wrap items-center justify-between gap-2 text-xs text-red-200">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>
+                        <strong>Lexical Error in DFA:</strong> {lexicalErrors.length} invalid token(s) rejected at{' '}
+                        <code className="font-mono text-red-300">qERR</code> (
+                        {lexicalErrors
+                          .map((e) => e.lexeme)
+                          .filter(Boolean)
+                          .slice(0, 5)
+                          .join(', ')}
+                        ).
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-4 text-[13px] text-[#8E90A2]">
@@ -861,6 +929,18 @@ export function App() {
                     >
                       Program DFA
                     </button>
+                    {hasLexicalErrors && (
+                      <button
+                        onClick={() => setDfaMode('program-errors')}
+                        className={`px-3.5 py-2 rounded-xl text-[13.5px] font-medium cursor-pointer border ${
+                          dfaMode === 'program-errors'
+                            ? 'bg-red-500/25 border-red-400/50 text-white'
+                            : 'bg-red-500/10 border-red-500/30 text-red-300 hover:bg-red-500/20'
+                        }`}
+                      >
+                        Show Error Path (qERR)
+                      </button>
+                    )}
                     <button
                       onClick={() => setDfaMode('complete')}
                       className={`px-3.5 py-2 rounded-xl text-[13.5px] font-medium cursor-pointer ${
@@ -970,26 +1050,52 @@ export function App() {
                 </div>
               </section>
 
-              {/* Error Handler Card */}
-              <section className="glass-card rounded-2xl p-5">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-base font-semibold text-white">Error Handler</h3>
+              {/* Lexical Error Handler Card */}
+              <section className="glass-card rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-semibold text-white">Lexical Error Handler</h3>
                   {compilation && (
-                    <span className="text-xs font-mono text-[#8E90A2]">
-                      {compilation.diagnostics.length} error(s)
+                    <span
+                      className={`text-xs font-mono ${
+                        hasLexicalErrors ? 'text-red-300' : 'text-emerald-300'
+                      }`}
+                    >
+                      {lexicalErrors.length} lexical error(s)
                     </span>
                   )}
                 </div>
                 {!compilation ? (
                   <p className="text-[13px] text-[#7D7F94]">No analysis performed yet.</p>
-                ) : compilation.diagnostics.length === 0 ? (
-                  <div className="flex items-center gap-1.5 text-[13px] text-emerald-400">
-                    <Check className="w-4 h-4" />
-                    <span>No lexical, syntax, or semantic errors detected.</span>
+                ) : !hasLexicalErrors ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-1.5 text-[13px] text-emerald-400">
+                      <Check className="w-4 h-4" />
+                      <span>
+                        No lexical errors detected. All {lexer?.tokens.length ?? 0} tokens generated successfully.
+                      </span>
+                    </div>
+
+                    {syntaxErrors.length > 0 && (
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                          <span>
+                            <strong>Syntax Error (Phase 02):</strong> {syntaxErrors.length} syntax error(s) found after tokenization. Tokens were generated cleanly; inspect syntax errors in Syntax Analyzer.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPhase('syntax')}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-100 font-medium hover:bg-amber-500/30 transition-colors cursor-pointer shrink-0"
+                        >
+                          Open Syntax Analyzer
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {compilation.diagnostics.map((err) => (
+                    {lexicalErrors.map((err) => (
                       <div
                         key={err.id}
                         className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-[13px] font-mono text-red-300"

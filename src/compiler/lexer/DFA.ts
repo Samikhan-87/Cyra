@@ -194,6 +194,7 @@ export const LEXICAL_DFA_VIEWS: LexicalDFAView[] = [
 export type LexicalDFAViewId =
   | 'execution'
   | 'complete'
+  | 'program-errors'
   | DFAScopeId
   | `state:${string}`
   | `token:${number}`;
@@ -344,6 +345,9 @@ export function buildProgramTokenDFA(
     }
   }
 
+  const totalErrorItems = items.filter((it) => it.isError).length;
+  let errSeq = 0;
+
   for (const item of items) {
     const charLabels = getTokenCharLabels(item.lexeme, item.tokenType);
     if (charLabels.length === 0) continue;
@@ -364,7 +368,12 @@ export function buildProgramTokenDFA(
       const isLast = i === charLabels.length - 1;
 
       if (!nextId) {
-        nextId = `q${nextStateNum++}`;
+        if (item.isError && isLast) {
+          errSeq++;
+          nextId = totalErrorItems === 1 ? 'qERR' : `qERR${errSeq}`;
+        } else {
+          nextId = `q${nextStateNum++}`;
+        }
         outEdges.set(ch, nextId);
         const newState: ProgramDFAState = { id: nextId };
         states.push(newState);
@@ -378,10 +387,10 @@ export function buildProgramTokenDFA(
           label: ch === ' ' ? '␣' : ch,
           action: isLast
             ? item.isError
-              ? `Reject invalid token "${sanitizeLexeme(item.lexeme, 16)}"`
+              ? `Reject invalid token "${sanitizeLexeme(item.lexeme, 16)}" → ${nextId}`
               : `Accept ${item.tokenType} "${sanitizeLexeme(item.lexeme, 16)}"`
             : `Read '${sanitizeLexeme(ch, 12)}' toward "${sanitizeLexeme(item.lexeme, 14)}"`,
-          isError: item.isError && isLast,
+          isError: item.isError,
         });
       }
 
@@ -447,6 +456,7 @@ export function generateProgramDFADot(
   programDFA: ProgramTokenDFA,
   mode: LexicalDFAViewId
 ): string {
+  const isErrorMode = mode === 'program-errors';
   const isTokenMode = mode.startsWith('token:');
   const chainIndex = isTokenMode ? Number(mode.slice('token:'.length)) : -1;
   const activeChain =
@@ -454,24 +464,38 @@ export function generateProgramDFADot(
       ? programDFA.chains[chainIndex] ?? null
       : null;
 
-  const visibleStateIds = new Set<string>(
-    activeChain ? activeChain.stateIds : programDFA.states.map((s) => s.id)
-  );
-  const visibleEdgeIds = activeChain ? new Set<string>(activeChain.edgeIds) : null;
+  const errorChains = isErrorMode ? programDFA.chains.filter((c) => c.isError) : [];
 
-  const compactTree = !activeChain && programDFA.states.length > 26;
+  const visibleStateIds = new Set<string>(['q0']);
+  let visibleEdgeIds: Set<string> | null = null;
+
+  if (activeChain) {
+    for (const sid of activeChain.stateIds) visibleStateIds.add(sid);
+    visibleEdgeIds = new Set<string>(activeChain.edgeIds);
+  } else if (isErrorMode && errorChains.length > 0) {
+    visibleEdgeIds = new Set<string>();
+    for (const ec of errorChains) {
+      for (const sid of ec.stateIds) visibleStateIds.add(sid);
+      for (const eid of ec.edgeIds) visibleEdgeIds.add(eid);
+    }
+  } else {
+    for (const s of programDFA.states) visibleStateIds.add(s.id);
+  }
+
+  const compactTree = !activeChain && !isErrorMode && programDFA.states.length > 26;
+  const focusedLayout = Boolean(activeChain || isErrorMode);
 
   const lines: string[] = [
     'digraph CYRA_PROGRAM_DFA {',
     '  rankdir=LR;',
     '  bgcolor="transparent";',
     '  pad="0.35";',
-    `  nodesep="${activeChain ? '0.55' : compactTree ? '0.28' : '0.35'}";`,
-    `  ranksep="${activeChain ? '0.85' : compactTree ? '0.45' : '0.6'}";`,
+    `  nodesep="${focusedLayout ? '0.55' : compactTree ? '0.28' : '0.35'}";`,
+    `  ranksep="${focusedLayout ? '0.85' : compactTree ? '0.45' : '0.6'}";`,
     '  splines=true;',
     '  dpi=110;',
-    `  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=${activeChain ? 13 : 11.5}, style=filled, penwidth=2.1, margin="${activeChain ? '0.2,0.12' : '0.12,0.08'}"];`,
-    `  edge [fontname="JetBrains Mono, Consolas, monospace", fontsize=${activeChain ? 12 : 11}, arrowsize=0.85, penwidth=1.9];`,
+    `  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=${focusedLayout ? 13 : 11.5}, style=filled, penwidth=2.1, margin="${focusedLayout ? '0.2,0.12' : '0.12,0.08'}"];`,
+    `  edge [fontname="JetBrains Mono, Consolas, monospace", fontsize=${focusedLayout ? 12 : 11}, arrowsize=0.85, penwidth=1.9];`,
     '  __start [shape=point, width=0.22, color="#A79BFF", fillcolor="#A79BFF"];',
     '  __start -> q0 [color="#A79BFF", penwidth=2.6];',
   ];
@@ -494,9 +518,18 @@ export function generateProgramDFADot(
       fontcolor = '#FFFFFF';
       penwidth = 2.8;
       tooltip = 'Initial start state q0';
-    } else if (state.isAccepting || state.isError) {
+    } else if (state.isError) {
       shape = 'doublecircle';
-      const styled = getTokenTypeColors(state.tokenType, state.isError);
+      fillcolor = '#7F1D1D';
+      color = '#EF4444';
+      fontcolor = '#FFFFFF';
+      penwidth = 3.2;
+      const preview = sanitizeLexeme(state.acceptedLexeme ?? '', 14);
+      label = `${state.id}\nLEXICAL ERROR\n"${preview}"`;
+      tooltip = `LEXICAL ERROR: ${sanitizeLexeme(state.acceptedLexeme ?? '', 30)}`;
+    } else if (state.isAccepting) {
+      shape = 'doublecircle';
+      const styled = getTokenTypeColors(state.tokenType, false);
       fillcolor = styled.fillcolor;
       color = styled.color;
       fontcolor = styled.fontcolor;
@@ -525,17 +558,21 @@ export function generateProgramDFADot(
     if (visibleEdgeIds && !visibleEdgeIds.has(edge.id)) continue;
 
     const target = programDFA.states.find((s) => s.id === edge.to);
-    const isErrEdge = edge.isError || (activeChain?.isError && edge.to === activeChain.acceptStateId);
+    const isErrEdge =
+      edge.isError ||
+      Boolean(target?.isError) ||
+      Boolean(activeChain?.isError && edge.to === activeChain.acceptStateId);
     const color = isErrEdge
       ? '#F87171'
       : target?.isAccepting
         ? getTokenTypeColors(target.tokenType, false).color
         : '#38BDF8';
     const fontcolor = isErrEdge ? '#FEE2E2' : '#E0F2FE';
-    const penwidth = activeChain ? 2.6 : 1.9;
+    const penwidth = isErrEdge ? 2.8 : activeChain ? 2.6 : 1.9;
+    const styleAttr = isErrEdge ? ', style=dashed' : '';
 
     lines.push(
-      `  ${edge.from} -> ${edge.to} [label=" ${escapeDotLabel(edge.label)} ", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}];`
+      `  ${edge.from} -> ${edge.to} [label=" ${escapeDotLabel(edge.label)} ", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}${styleAttr}];`
     );
   }
 
@@ -553,15 +590,32 @@ export function buildProgramDFAViews(
     const cleanLex = sanitizeLexeme(chain.lexeme, 16);
     views.push({
       id: `token:${idx}`,
-      label: `State ${idx + 1} · "${cleanLex}" (${chain.stateIds[0]} → ${chain.acceptStateId})`,
-      shortLabel: `State ${idx + 1} · ${cleanLex}`,
+      label: chain.isError
+        ? `Error State · "${cleanLex}" (${chain.stateIds[0]} → ${chain.acceptStateId})`
+        : `State ${idx + 1} · "${cleanLex}" (${chain.stateIds[0]} → ${chain.acceptStateId})`,
+      shortLabel: chain.isError ? `Error · ${cleanLex}` : `State ${idx + 1} · ${cleanLex}`,
       subtitle: chain.stateIds.join(' → '),
-      badge: chain.isError ? 'Error' : chain.tokenType,
-      description: `Character-by-character DFA path recognizing ${chain.tokenType} "${cleanLex}" (${chain.stateIds.length} states).`,
+      badge: chain.isError ? 'LEXICAL ERROR' : chain.tokenType,
+      description: chain.isError
+        ? `Lexical error transition rejecting invalid lexeme "${cleanLex}" at ${chain.acceptStateId}.`
+        : `Character-by-character DFA path recognizing ${chain.tokenType} "${cleanLex}" (${chain.stateIds.length} states).`,
       focusStateId: chain.acceptStateId,
       lexemes: [chain.lexeme],
     });
   });
+
+  const errChains = programDFA.chains.filter((c) => c.isError);
+  if (errChains.length > 0) {
+    views.push({
+      id: 'program-errors',
+      label: `Lexical Error Transitions (${errChains.length} Error${errChains.length > 1 ? 's' : ''} → qERR)`,
+      shortLabel: 'Error Transitions (qERR)',
+      subtitle: errChains.map((c) => sanitizeLexeme(c.lexeme, 10)).join(', '),
+      badge: 'Error',
+      description:
+        'Isolates every invalid character or malformed token routed into the qERR rejection state.',
+    });
+  }
 
   views.push({
     id: 'execution',
