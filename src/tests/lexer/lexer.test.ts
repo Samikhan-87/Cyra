@@ -7,7 +7,10 @@ import {
   extractStateLexemes,
   generateDFADot,
   generateProgramDFADot,
+  generateProgressiveDFADot,
 } from '../../compiler/lexer/DFA';
+import { GRAMMAR_PRESETS } from '../../compiler/syntax/grammarPresets';
+import { runSyntaxAnalysis } from '../../compiler/syntax/syntaxEngine';
 import {
   CYRA_OPERATOR_SPECS,
   CYRA_RESERVED_WORD_SPECS,
@@ -133,14 +136,15 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
     expect(execDot).toContain('q1 -> q6');
   });
 
-  it('builds genuinely distinct character-level prefix-tree DFAs per program', () => {
+  it('builds genuinely distinct character-level prefix-tree DFAs per program with progressive step trace', () => {
     const progA = new Lexer('define num a = 20;').tokenize();
     const progB = new Lexer('define dec sami = 777 boost 98u;').tokenize();
 
     const dfaA = buildProgramTokenDFA(progA);
     const dfaB = buildProgramTokenDFA(progB);
 
-    // Strictly distinct states & transitions between two programs
+    // Strictly distinct states & transitions between two programs (using dynamic S0..Sn states)
+    expect(dfaA.states[0].id).toBe('S0');
     expect(dfaA.states.length).not.toBe(dfaB.states.length);
     const acceptedA = dfaA.chains.map((c) => c.lexeme);
     const acceptedB = dfaB.chains.map((c) => c.lexeme);
@@ -150,31 +154,51 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
     expect(acceptedB).toContain('777');
     expect(acceptedB).toContain('98u');
 
-    // Shared prefix merging: 'define' and 'dec' share q0 -> d -> e
-    const dTransitionsFromQ0 = dfaB.transitions.filter((t) => t.from === 'q0' && t.label === 'd');
-    expect(dTransitionsFromQ0).toHaveLength(1);
-    const eState = dTransitionsFromQ0[0].to;
+    // Shared prefix merging: 'define' and 'dec' share S0 -> d -> e
+    const dTransitionsFromS0 = dfaB.transitions.filter((t) => t.from === 'S0' && t.label === 'd');
+    expect(dTransitionsFromS0).toHaveLength(1);
+    const eState = dTransitionsFromS0[0].to;
     const eTransitions = dfaB.transitions.filter((t) => t.from === eState && t.label === 'e');
     expect(eTransitions).toHaveLength(1);
 
-    // Views list State 1, State 2, ..., execution (Program DFA), and lastly complete (Master Language DFA)
-    const viewsB = buildProgramDFAViews(progB);
-    expect(viewsB[0].id).toBe('token:0');
-    expect(viewsB[0].label).toContain('State 1');
-    expect(viewsB[1].id).toBe('token:1');
-    expect(viewsB[1].label).toContain('State 2');
-    expect(viewsB[viewsB.length - 2].id).toBe('execution');
-    expect(viewsB[viewsB.length - 1].id).toBe('complete');
+    // Progressive step trace starts at Step 1 (S0 -> S1 only) and builds incrementally
+    expect(dfaA.progressiveSteps.length).toBeGreaterThan(2);
+    expect(dfaA.progressiveSteps[0].visibleStateIds).toEqual(['S0', 'S1']);
+    expect(dfaA.progressiveSteps[1].visibleStateIds).toEqual(['S0', 'S1', 'S2']);
 
-    // DOT rendering for single token chain & full merged program DFA
-    const token0Dot = generateProgramDFADot(dfaB, 'token:0');
+    const step1Dot = generateProgressiveDFADot(dfaA, 0);
+    expect(step1Dot).toContain('digraph CYRA_PROGRESSIVE_DFA');
+    expect(step1Dot).toContain('S0 -> S1');
+    expect(step1Dot).not.toContain('S2');
+    expect(step1Dot).toContain('dfa-node-active');
+    expect(step1Dot).toContain('dfa-edge-active');
+
+    const step2Dot = generateProgressiveDFADot(dfaA, 1);
+    expect(step2Dot).toContain('S0 -> S1');
+    expect(step2Dot).toContain('S1 -> S2');
+    expect(step2Dot).not.toContain('S3');
+
+    // Views list progressive Step 1..N and Full Input DFA View (no static 22-state 'complete' entry)
+    const viewsB = buildProgramDFAViews(progB);
+    expect(viewsB[0].id).toBe('step:0');
+    expect(viewsB[0].label).toContain('Step 1: State S0');
+    expect(viewsB.some((v) => v.id === 'complete')).toBe(false);
+    expect(viewsB[viewsB.length - 1].id).toBe('execution');
+
+    // Error halting in progressive DFA (98u is malformed number at source order end of progB)
+    expect(dfaB.haltedErrorStepIndex).not.toBeNull();
+    const haltDot = generateProgressiveDFADot(dfaB, dfaB.haltedErrorStepIndex!);
+    expect(haltDot).toContain('ERROR');
+    expect(haltDot).toContain('LEX004');
+    expect(haltDot).toContain('dfa-node-error');
+    expect(haltDot).toContain('dfa-edge-error');
+
+    // Full Input DFA DOT rendering
     const fullProgDot = generateProgramDFADot(dfaB, 'execution');
-    expect(token0Dot).toContain('digraph CYRA_PROGRAM_DFA');
-    expect(token0Dot).toContain('define');
+    expect(fullProgDot).toContain('digraph CYRA_PROGRAM_DFA');
     expect(fullProgDot).toContain('sami');
     expect(fullProgDot).toContain('777');
-    expect(fullProgDot).toContain('LEXICAL ERROR');
-    expect(fullProgDot).toContain('qERR');
+    expect(fullProgDot).toContain('ERROR');
 
     // Legacy category-level state focus helper remains functional
     const lexemes = extractStateLexemes(progB);
@@ -205,8 +229,8 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
     ]);
   });
 
-  it('generates all tokens cleanly on syntax errors and routes lexical errors to qERR in DFA', () => {
-    // 1. Syntax-error program (missing semicolon): 0 lexical errors, all tokens produced, no DFA errors
+  it('enforces strict Phase 01 vs Phase 02 separation and halts progressive DFA at red error states', () => {
+    // 1. Syntax-error program (missing semicolon): 0 lexical errors, all tokens produced cleanly, no halted error state
     const syntaxErrComp = CyraCompiler.compile('module Bad { define num x = 10 }', false);
     expect(syntaxErrComp.lexer.errors).toHaveLength(0);
     expect(syntaxErrComp.lexer.tokens.map((t) => t.lexeme)).toEqual([
@@ -223,20 +247,35 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
     expect(syntaxErrComp.parser?.errors.length ?? 0).toBeGreaterThan(0);
     const cleanDfa = buildProgramTokenDFA(syntaxErrComp.lexer);
     expect(cleanDfa.states.some((s) => s.isError)).toBe(false);
+    expect(cleanDfa.haltedErrorStepIndex).toBeNull();
 
-    // 2. Lexical-error program: explicit qERR states + 'program-errors' view + DOT error transitions
-    const lexErrRes = new Lexer('module Bad { define num x = 10 + @; }').tokenize();
+    // 2. Lexical-error program: Phase 01 routes to dynamic S<n> error states and Phase 02 keeps syntax errors[] empty
+    const lexCode = 'module Bad { define num x = 10 + @; }';
+    const lexErrRes = new Lexer(lexCode).tokenize();
     expect(lexErrRes.errors.length).toBeGreaterThanOrEqual(2);
     const errDfa = buildProgramTokenDFA(lexErrRes);
-    const errStateIds = errDfa.states.filter((s) => s.isError).map((s) => s.id);
-    expect(errStateIds).toContain('qERR1');
-    expect(errStateIds).toContain('qERR2');
+    const errStates = errDfa.states.filter((s) => s.isError);
+    expect(errStates.length).toBeGreaterThanOrEqual(2);
+    expect(errStates.every((s) => /^S\d+$/.test(s.id))).toBe(true);
+    expect(errDfa.haltedErrorStepIndex).not.toBeNull();
+
+    const haltedStep = errDfa.progressiveSteps[errDfa.haltedErrorStepIndex!];
+    expect(haltedStep.isError).toBe(true);
+    expect(haltedStep.lexeme).toBe('+');
+    expect(haltedStep.errorCode).toBe('LEX001');
 
     const views = buildProgramDFAViews(lexErrRes);
     expect(views.some((v) => v.id === 'program-errors')).toBe(true);
     const errDot = generateProgramDFADot(errDfa, 'program-errors');
-    expect(errDot).toContain('qERR1');
-    expect(errDot).toContain('qERR2');
-    expect(errDot).toContain('LEXICAL ERROR');
+    expect(errDot).toContain('ERROR');
+    expect(errDot).toContain('LEX001');
+    expect(errDot).toContain('dfa-node-error');
+
+    // Phase 02 runSyntaxAnalysis separates lexicalErrors[] from syntax errors[]
+    const cyraGrammar = GRAMMAR_PRESETS[0];
+    const syntaxCheck = runSyntaxAnalysis(lexCode, cyraGrammar, 'll1');
+    expect(syntaxCheck.accepted).toBe(false);
+    expect(syntaxCheck.lexicalErrors.length).toBeGreaterThanOrEqual(2);
+    expect(syntaxCheck.errors).toHaveLength(0);
   });
 });

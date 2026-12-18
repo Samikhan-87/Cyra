@@ -157,3 +157,188 @@
   display: block;
   margin: 0 auto;
 }
+
+.dfa-svg-host .dfa-node-active {
+  filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.72));
+}
+
+.dfa-svg-host .dfa-edge-active {
+  filter: drop-shadow(0 0 5px rgba(34, 211, 238, 0.65));
+}
+
+.dfa-svg-host .dfa-node-error {
+  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.85));
+}
+
+.dfa-svg-host .dfa-edge-error {
+  filter: drop-shadow(0 0 5px rgba(239, 68, 68, 0.72));
+}
+
+/* 3D Obsidian-Glass Monolith Preloader & Reflections */
+@keyframes cyra-cube-spin {
+  0% {
+    transform: rotateX(-22deg) rotateY(20deg) rotateZ(0deg);
+  }
+  50% {
+    transform: rotateX(-14deg) rotateY(200deg) rotateZ(4deg);
+  }
+  100% {
+    transform: rotateX(-22deg) rotateY(380deg) rotateZ(0deg);
+  }
+}
+
+@keyframes cyra-orbit-spin {
+  0% {
+    transform: rotateX(72deg) rotateY(-18deg) rotateZ(0deg);
+  }
+  100% {
+    transform: rotateX(72deg) rotateY(-18deg) rotateZ(360deg);
+  }
+}
+
+@keyframes cyra-reflection-sweep {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+  }
+  45%,
+  100% {
+    transform: translateX(220%) skewX(-24deg);
+  }
+}
+
+@keyframes cyra-text-sheen {
+  0% {
+    background-position: 140% 0%;
+  }
+  100% {
+    background-position: -100% 0%;
+  }
+}
+
+@keyframes cyra-floor-pulse {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scaleX(0.94);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scaleX(1.06);
+  }
+}
+
+.cyra-3d-scene {
+  perspective: 1100px;
+  perspective-origin: 50% 45%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cyra-3d-cube {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  transform-style: preserve-3d;
+  animation: cyra-cube-spin 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
+}
+
+.cyra-3d-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(28, 26, 44, 0.62) 45%,
+    rgba(10, 10, 16, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    inset 0 -10px 24px rgba(139, 124, 255, 0.16);
+  backface-visibility: visible;
+}
+
+.cyra-3d-face::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  left: 0;
+  width: 48%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    transparent 100%
+  );
+  animation: cyra-reflection-sweep 2.1s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.cyra-face-front {
+  transform: rotateY(0deg) translateZ(46px);
+}
+.cyra-face-back {
+  transform: rotateY(180deg) translateZ(46px);
+}
+.cyra-face-right {
+  transform: rotateY(90deg) translateZ(46px);
+}
+.cyra-face-left {
+  transform: rotateY(-90deg) translateZ(46px);
+}
+.cyra-face-top {
+  transform: rotateX(90deg) translateZ(46px);
+}
+.cyra-face-bottom {
+  transform: rotateX(-90deg) translateZ(46px);
+}
+
+.cyra-3d-orbit {
+  position: absolute;
+  width: 176px;
+  height: 176px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0 18px rgba(167, 155, 255, 0.22),
+    0 0 24px rgba(139, 124, 255, 0.14);
+  transform-style: preserve-3d;
+  animation: cyra-orbit-spin 2.8s linear infinite;
+  pointer-events: none;
+}
+
+.cyra-floor-reflection {
+  transform: scaleY(-0.55) translateY(-12px);
+  opacity: 0.34;
+  filter: blur(3.5px);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.78) 0%, transparent 78%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.78) 0%, transparent 78%);
+  pointer-events: none;
+}
+
+.cyra-floor-pool {
+  animation: cyra-floor-pulse 2.4s ease-in-out infinite;
+}
+
+.cyra-sheen-text {
+  background: linear-gradient(
+    110deg,
+    #9ca3af 20%,
+    #ffffff 48%,
+    #d8d2ff 54%,
+    #9ca3af 80%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cyra-text-sheen 2.2s ease-in-out infinite;
+}

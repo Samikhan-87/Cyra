@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -975,15 +976,42 @@ export function ParseTreePanel({
   );
 }
 
-export function SyntaxErrorsPanel({ result }: { result: ParserExecutionResult }) {
+export function SyntaxErrorsPanel({
+  result,
+  onSwitchToLexical,
+}: {
+  result: ParserExecutionResult;
+  onSwitchToLexical?: () => void;
+}) {
   return (
     <div className="glass-card rounded-2xl p-5 space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-base font-semibold text-white">Syntax Error Handler</h3>
-        <span className="text-xs font-mono text-[#8E90A2]">{result.errors.length} error(s)</span>
+        <h3 className="text-base font-semibold text-white">Syntax Error Handler (Phase 02)</h3>
+        <span className="text-xs font-mono text-[#8E90A2]">
+          {result.errors.length} syntax error(s)
+        </span>
       </div>
 
-      {result.errors.length === 0 ? (
+      {result.lexicalErrors.length > 0 ? (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              <strong>Upstream Lexical Error (Phase 01):</strong> Phase 01 detected{' '}
+              {result.lexicalErrors.length} lexical error(s). Phase 02 only analyzes valid token streams — resolve lexical errors in Phase 01 first.
+            </span>
+          </div>
+          {onSwitchToLexical && (
+            <button
+              type="button"
+              onClick={onSwitchToLexical}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-100 font-medium hover:bg-amber-500/30 transition-colors cursor-pointer shrink-0"
+            >
+              Go to Lexical Analyzer
+            </button>
+          )}
+        </div>
+      ) : result.errors.length === 0 ? (
         <div className="flex items-center gap-2 text-sm text-emerald-400">
           <CheckCircle2 className="w-4 h-4" />
           <span>No syntax errors detected. Input conforms to the grammar.</span>

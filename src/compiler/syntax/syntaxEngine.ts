@@ -34,7 +34,7 @@ export function runSyntaxAnalysis(
       accepted: false,
       compatible: false,
       compatibilityNotes: [
-        `Lexical analysis found ${lexerResult.errors.length} error(s). Syntax parsing was halted before passing invalid tokens.`,
+        `Phase 01 Lexical Analyzer reported ${lexerResult.errors.length} lexical error(s). Phase 02 Syntax Analyzer only parses valid token streams — resolve lexical errors in Phase 01 first.`,
       ],
       inputTokens: mappedTokens,
       validation,
@@ -50,22 +50,13 @@ export function runSyntaxAnalysis(
       automaton: {
         states: [],
         transitions: [],
-        dot: 'digraph Halted { bgcolor="transparent"; node [fontname="JetBrains Mono", style=filled, fillcolor="#450A0A", color="#EF4444", fontcolor="#FCA5A5"]; halted [label="Lexical Errors Detected\\nFix lexical errors to parse"]; }',
+        dot: 'digraph Halted { bgcolor="transparent"; node [fontname="JetBrains Mono", style=filled, fillcolor="#450A0A", color="#EF4444", fontcolor="#FCA5A5"]; halted [label="Phase 01 Lexical Errors Detected\\nResolve in Lexical Analyzer to parse"]; }',
       },
       steps: [],
       parseTree: null,
       parseTreeDot: '',
-      errors: lexerResult.errors.map((le, idx) => ({
-        id: `LEX-GATE-${idx + 1}`,
-        errorType: 'Lexical Error',
-        line: le.line,
-        column: le.column,
-        tokenPosition: 0,
-        unexpectedToken: le.lexeme ?? '',
-        expectedTokens: [],
-        explanation: le.message,
-        suggestion: le.suggestion ?? 'Fix invalid lexical token before syntax parsing.',
-      })),
+      // Strict phase separation: Phase 02 errors[] holds syntax/grammar errors only; upstream lexical errors stay in lexicalErrors[]
+      errors: [],
       lexicalErrors: lexerResult.errors,
       durationMs: Number((performance.now() - startTime).toFixed(3)),
     };

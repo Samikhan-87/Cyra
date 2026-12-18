@@ -1,38 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
-import { getVizInstance } from './utils/vizInstance';
 import {
   AlertTriangle,
   ArrowLeft,
   BookMarked,
   Check,
-  ChevronLeft,
-  ChevronRight,
-  CircleDot,
   Cpu,
-  Download,
   GitBranch,
   Home,
   Layers,
-  Maximize2,
-  Minus,
-  Network,
   Play,
-  Plus,
   ScanText,
   ShieldCheck,
   TableProperties,
   Zap,
 } from 'lucide-react';
-import {
-  CYRA_DFA_TRANSITIONS,
-  buildProgramDFAViews,
-  buildProgramTokenDFA,
-  extractStateLexemes,
-  generateDFADot,
-  generateProgramDFADot,
-  type LexicalDFAViewId,
-} from './compiler/lexer/DFA';
+import { buildProgramTokenDFA } from './compiler/lexer/DFA';
 import {
   CyraCompiler,
   type CompilationResult,
@@ -41,7 +24,8 @@ import {
 import { registerCyraLanguage } from './language/cyra-language';
 import { CYRA_SAMPLES, type SampleProgram } from './samples/samples';
 import { CyraPreloader } from './components/CyraPreloader';
-import { GlassDropdown, type GlassDropdownOption } from './components/GlassDropdown';
+import { LandingPage } from './components/Landing/LandingPage';
+import { LexicalDFAPanel } from './components/LexicalDFAPanel';
 import { ReservedWordsPanel } from './components/ReservedWordsPanel';
 import { SampleDropdown } from './components/SampleDropdown';
 import { SyntaxAnalyzerDashboard } from './components/SyntaxAnalyzer/SyntaxAnalyzerDashboard';
@@ -160,6 +144,7 @@ const NAV_GROUPS: ('Front-End' | 'Analysis' | 'Back-End' | 'Reference')[] = [
 
 export function App() {
   const defaultSample = CYRA_SAMPLES.find((s) => s.id === 'arithmetic') ?? CYRA_SAMPLES[0];
+  const [activeView, setActiveView] = useState<'landing' | 'studio'>('landing');
   const [selectedSampleId, setSelectedSampleId] = useState<string>(defaultSample.id);
   const [sourceCode, setSourceCode] = useState<string>(defaultSample.code);
   const [activePhase, setActivePhase] = useState<SidebarPhase>('lexical');
@@ -170,10 +155,10 @@ export function App() {
   }>({
     key: 0,
     label: 'COMPILER STUDIO',
-    durationMs: 1150,
+    durationMs: 2400,
   });
 
-  const triggerTabPreloader = useCallback((label: string, durationMs = 680) => {
+  const triggerTabPreloader = useCallback((label: string, durationMs = 1450) => {
     setPreloader((prev) => ({
       key: prev.key + 1,
       label,
@@ -186,28 +171,33 @@ export function App() {
       if (phaseId === activePhase) return;
       const meta = SIDEBAR_PHASES.find((p) => p.id === phaseId);
       setActivePhase(phaseId);
-      triggerTabPreloader((meta?.label ?? 'COMPILER STUDIO').toUpperCase(), 680);
+      triggerTabPreloader((meta?.label ?? 'COMPILER STUDIO').toUpperCase(), 1450);
     },
     [activePhase, triggerTabPreloader]
   );
-  const [compilation, setCompilation] = useState<CompilationResult | null>(() =>
-    CyraCompiler.compile(defaultSample.code, true)
-  );
-  const lastCompiledCodeRef = useRef<string>(defaultSample.code);
-  const [dfaMode, setDfaMode] = useState<LexicalDFAViewId>('execution');
-  const [dfaSvg, setDfaSvg] = useState<string>('');
-  const [dfaZoom, setDfaZoom] = useState<number>(1);
-  const [dfaPan, setDfaPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isPanning, setIsPanning] = useState<boolean>(false);
-  const panStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const dfaContainerRef = useRef<HTMLDivElement | null>(null);
+  const [compilation, setCompilation] = useState<CompilationResult | null>(null);
 
-  const handleZoomIn = () => setDfaZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
-  const handleZoomOut = () => setDfaZoom((z) => Math.max(0.35, Number((z - 0.2).toFixed(2))));
-  const handleResetZoom = () => {
-    setDfaZoom(1);
-    setDfaPan({ x: 0, y: 0 });
-  };
+  const handleLaunchStudio = useCallback(
+    (options?: { phase?: 'lexical' | 'syntax'; code?: string }) => {
+      if (options?.code !== undefined) {
+        setSourceCode(options.code);
+      }
+      setCompilation(null);
+      const nextPhase = options?.phase ?? 'lexical';
+      setActivePhase(nextPhase);
+      setActiveView('studio');
+      window.scrollTo({ top: 0 });
+      const meta = SIDEBAR_PHASES.find((p) => p.id === nextPhase);
+      triggerTabPreloader((meta?.label ?? 'COMPILER STUDIO').toUpperCase(), 1450);
+    },
+    [triggerTabPreloader]
+  );
+
+  const handleReturnHome = useCallback(() => {
+    setActiveView('landing');
+    window.scrollTo({ top: 0 });
+    triggerTabPreloader('CYRA · HOME', 1200);
+  }, [triggerTabPreloader]);
 
   const handleMount: OnMount = (_editor, monaco) => {
     registerCyraLanguage(monaco);
@@ -221,7 +211,10 @@ export function App() {
   };
 
   const runAnalysis = useCallback((codeToRun: string) => {
-    lastCompiledCodeRef.current = codeToRun;
+    if (!codeToRun.trim()) {
+      setCompilation(null);
+      return;
+    }
     const res = CyraCompiler.compile(codeToRun, true);
     setCompilation(res);
   }, []);
@@ -229,189 +222,56 @@ export function App() {
   const handleSelectSample = (sample: SampleProgram) => {
     setSelectedSampleId(sample.id);
     setSourceCode(sample.code);
-    lastCompiledCodeRef.current = sample.code;
-    setCompilation(CyraCompiler.compile(sample.code, true));
-    setDfaMode('execution');
+    setCompilation(null);
   };
 
   const handleClear = () => {
-    lastCompiledCodeRef.current = '';
     setSourceCode('');
     setCompilation(null);
-    setDfaSvg('');
   };
-
-  useEffect(() => {
-    if (sourceCode === lastCompiledCodeRef.current) return;
-    if (sourceCode.trim() === '') {
-      lastCompiledCodeRef.current = sourceCode;
-      setCompilation(null);
-      setDfaSvg('');
-      return;
-    }
-    const timer = setTimeout(() => {
-      lastCompiledCodeRef.current = sourceCode;
-      setCompilation(CyraCompiler.compile(sourceCode, true));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [sourceCode]);
 
   const lexer = compilation?.lexer ?? null;
   const summary = lexer?.summary;
   const lexicalErrors = lexer?.errors ?? [];
-  const syntaxErrors = compilation?.parser?.errors ?? [];
   const hasLexicalErrors = lexicalErrors.length > 0;
 
-  const stateLexemes = useMemo(() => extractStateLexemes(lexer), [lexer]);
   const programDFA = useMemo(() => buildProgramTokenDFA(lexer), [lexer]);
-  const dfaViews = useMemo(() => buildProgramDFAViews(lexer), [lexer]);
-
-  useEffect(() => {
-    if (dfaViews.length > 0 && !dfaViews.some((v) => v.id === dfaMode)) {
-      setDfaMode('execution');
-    }
-  }, [dfaViews, dfaMode]);
-
-  const dfaDropdownOptions: GlassDropdownOption<LexicalDFAViewId>[] = useMemo(
-    () =>
-      dfaViews.map((view) => {
-        const isErr = view.badge === 'Error' || view.badge === 'LEXICAL ERROR';
-        const isExec = view.id === 'execution';
-        const isComplete = view.id === 'complete';
-        return {
-          value: view.id,
-          label: view.label,
-          subtitle: view.subtitle,
-          badge: view.badge,
-          accent: isErr
-            ? 'red'
-            : isExec || view.badge === 'INTEGER' || view.badge === 'DECIMAL' || view.badge === 'BOOLEAN'
-              ? 'emerald'
-              : view.badge === 'KEYWORD' || view.badge === 'DATA_TYPE' || isComplete
-                ? 'purple'
-                : 'default',
-          icon: isErr ? (
-            <AlertTriangle className="w-4 h-4 text-red-400" />
-          ) : isExec ? (
-            <GitBranch className="w-4 h-4 text-emerald-300" />
-          ) : isComplete ? (
-            <Network className="w-4 h-4 text-[#C4BBFF]" />
-          ) : (
-            <CircleDot className="w-4 h-4 text-sky-300" />
-          ),
-        };
-      }),
-    [dfaViews]
-  );
-
-  const activeDfaView = useMemo(
-    () => dfaViews.find((v) => v.id === dfaMode) ?? dfaViews[0],
-    [dfaViews, dfaMode]
-  );
-
-  const activeChainEdgeSet = useMemo(() => {
-    if (dfaMode === 'program-errors') {
-      const set = new Set<string>();
-      for (const ch of programDFA.chains) {
-        if (ch.isError) {
-          for (const eid of ch.edgeIds) set.add(eid);
-        }
-      }
-      return set;
-    }
-    if (!dfaMode.startsWith('token:')) return null;
-    const idx = Number(dfaMode.slice('token:'.length));
-    const chain = programDFA.chains[idx];
-    return chain ? new Set(chain.edgeIds) : null;
-  }, [dfaMode, programDFA]);
-
-  const dotSource = useMemo(() => {
-    if (!compilation && dfaMode !== 'complete') return '';
-    if (dfaMode === 'complete') {
-      return generateDFADot({
-        mode: 'complete',
-        traversedStates: compilation?.lexer.traversedStates ?? new Set(['q0']),
-        traversedEdges: compilation?.lexer.traversedEdges ?? new Set(),
-        errorStates: compilation?.lexer.errorStates ?? new Set(),
-        stateLexemes,
-      });
-    }
-    return generateProgramDFADot(programDFA, dfaMode);
-  }, [compilation, dfaMode, stateLexemes, programDFA]);
-
-  useEffect(() => {
-    if (!dotSource) {
-      setDfaSvg('');
-      return;
-    }
-    let cancelled = false;
-    getVizInstance()
-      .then((viz) => {
-        if (cancelled) return;
-        setDfaSvg(viz.renderString(dotSource, { format: 'svg' }));
-      })
-      .catch(() => {
-        if (!cancelled) setDfaSvg('');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dotSource]);
-
-  useEffect(() => {
-    setDfaZoom(1);
-    setDfaPan({ x: 0, y: 0 });
-  }, [dfaMode, dfaSvg]);
-
-  useEffect(() => {
-    const el = dfaContainerRef.current;
-    if (!el || !dfaSvg) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.12 : -0.12;
-      setDfaZoom((z) => Math.min(3, Math.max(0.35, Number((z + delta).toFixed(2)))));
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [dfaSvg]);
-
-  const handleExportSVG = () => {
-    if (!dfaSvg) return;
-    const blob = new Blob([dfaSvg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cyra_dfa_${dfaMode}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   const activePhaseMeta = SIDEBAR_PHASES.find((p) => p.id === activePhase)!;
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row text-[#E4E4EC]">
+    <>
       <CyraPreloader
         triggerKey={preloader.key}
         phaseLabel={preloader.label}
         durationMs={preloader.durationMs}
       />
-      {/* Left Frosted Purple-Obsidian Sidebar */}
-      <aside className="glass-sidebar w-full lg:w-72 shrink-0 lg:min-h-screen lg:sticky lg:top-0 lg:self-start flex flex-col justify-between px-4 py-6">
-        <div>
-          {/* Brand Header */}
-          <div className="flex items-center gap-3 px-2 mb-7">
-            <div className="w-9 h-9 rounded-xl bg-[#A79BFF]/15 border border-[#A79BFF]/30 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-              <img
-                src="/cyra-logo.png"
-                alt="CYRA Logo"
-                className="w-5 h-5 object-contain"
-              />
-            </div>
+      {activeView === 'landing' ? (
+        <LandingPage onLaunchStudio={handleLaunchStudio} />
+      ) : (
+        <div className="min-h-screen flex flex-col lg:flex-row text-[#E4E4EC]">
+          {/* Left Frosted Purple-Obsidian Sidebar */}
+          <aside className="glass-sidebar w-full lg:w-72 shrink-0 lg:min-h-screen lg:sticky lg:top-0 lg:self-start flex flex-col justify-between px-4 py-6">
             <div>
-              <div className="text-base font-semibold text-white tracking-tight">CYRA</div>
-              <div className="text-xs text-[#9A9BB0]">Compiler Studio</div>
-            </div>
-          </div>
+              {/* Brand Header (Click to return Home) */}
+              <button
+                type="button"
+                onClick={handleReturnHome}
+                title="Back to CYRA Home"
+                className="flex items-center gap-3 px-2 mb-7 text-left hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-xl bg-[#A79BFF]/15 border border-[#A79BFF]/30 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                  <img
+                    src="/cyra-logo.png"
+                    alt="CYRA Logo"
+                    className="w-5 h-5 object-contain"
+                  />
+                </div>
+                <div>
+                  <div className="text-base font-semibold text-white tracking-tight">CYRA</div>
+                  <div className="text-xs text-[#9A9BB0]">Compiler Studio</div>
+                </div>
+              </button>
 
           {/* Greeting / Workspace Identity Block */}
           <div className="px-2 mb-7">
@@ -421,9 +281,13 @@ export function App() {
             <div className="text-xs text-[#7D7F94] mt-1">
               Pipeline: 7 Phases ·{' '}
               {compilation
-                ? compilation.success
-                  ? `${compilation.totalDurationMs} ms`
-                  : `${compilation.diagnostics.length} error(s)`
+                ? activePhase === 'lexical'
+                  ? hasLexicalErrors
+                    ? `${lexicalErrors.length} lex error(s)`
+                    : `${compilation.lexer.durationMs} ms`
+                  : compilation.success
+                    ? `${compilation.totalDurationMs} ms`
+                    : `${compilation.diagnostics.length} error(s)`
                 : 'Ready'}
             </div>
           </div>
@@ -485,7 +349,16 @@ export function App() {
         {/* Top Breadcrumb Bar */}
         <header className="h-14 px-6 border-b border-white/[0.06] flex items-center justify-between gap-4 bg-[#09090E]/60 backdrop-blur-md">
           <div className="flex items-center gap-2 text-[13px] text-[#8E90A2]">
-            <Home className="w-4 h-4 text-[#73758A]" />
+            <button
+              type="button"
+              onClick={handleReturnHome}
+              title="Back to CYRA Landing Page"
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
+              <Home className="w-4 h-4 text-[#73758A]" />
+              <span>Home</span>
+            </button>
+            <span className="text-[#525466]">/</span>
             <span>Workspace</span>
             <span className="text-[#525466]">/</span>
             <span className="text-zinc-200 font-medium">{activePhaseMeta.label}</span>
@@ -504,7 +377,9 @@ export function App() {
                     : activePhase === 'lexical'
                       ? hasLexicalErrors
                         ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : (lexer?.tokens.length ?? 0) === 0
+                          ? 'bg-white/[0.03] border-white/10 text-zinc-300'
+                          : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                       : compilation.success
                         ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                         : 'bg-red-500/10 border-red-500/30 text-red-300'
@@ -516,7 +391,9 @@ export function App() {
                   ? activePhase === 'lexical'
                     ? hasLexicalErrors
                       ? `${lexicalErrors.length} Lexical Error(s)`
-                      : `Lexical Passed · ${lexer?.tokens.length ?? 0} Tokens`
+                      : (lexer?.tokens.length ?? 0) === 0
+                        ? 'Ready'
+                        : `Lexical Passed · ${lexer?.tokens.length ?? 0} Tokens`
                     : compilation.success
                       ? 'Completed'
                       : `${compilation.diagnostics.length} Error(s)`
@@ -577,7 +454,7 @@ export function App() {
                   {activePhaseMeta.comingSoon
                     ? `Phase ${activePhaseMeta.num} · Coming Soon`
                     : compilation
-                      ? `Last run: ${compilation.totalDurationMs} ms`
+                      ? `${lexer?.durationMs ?? compilation.totalDurationMs} ms`
                       : 'Live Compiler · Ready for input'}
                 </span>
               </div>
@@ -608,7 +485,10 @@ export function App() {
                     language="cyra"
                     theme="cyra-dark"
                     value={sourceCode}
-                    onChange={(val) => setSourceCode(val ?? '')}
+                    onChange={(val) => {
+                      setSourceCode(val ?? '');
+                      setCompilation(null);
+                    }}
                     onMount={handleMount}
                     options={{
                       fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, monospace",
@@ -687,8 +567,7 @@ export function App() {
                   <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 flex items-center gap-2 text-xs text-red-200">
                     <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
                     <span>
-                      {lexicalErrors.length} lexical error(s) encountered during scanning — invalid lexemes routed to{' '}
-                      <code className="font-mono text-red-300">qERR</code> (valid tokens shown below).
+                      {lexicalErrors.length} lexical error(s) encountered during scanning — offending lexemes halted in red error states (valid tokens shown below).
                     </span>
                   </div>
                 )}
@@ -735,322 +614,13 @@ export function App() {
                 </div>
               </section>
 
-              {/* Reserved Words, Operators & Condition Types (Visible by Default + Scroll Target) */}
-              <ReservedWordsPanel id="lexical-reserved-words" tokens={lexer?.tokens ?? []} />
+              {/* Reserved Words & Operators Used in Current Program */}
+              <ReservedWordsPanel id="lexical-reserved-words" tokens={lexer?.tokens ?? []} usedOnly />
 
-              {/* DFA State Transition Diagram Card */}
-              <section className="glass-card rounded-2xl p-5 space-y-3.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-semibold text-white">
-                      DFA State Transition Diagram
-                    </h3>
-                    <p className="text-[13px] text-[#8E90A2]">
-                      Generated graph using Graphviz (Viz.js)
-                    </p>
-                  </div>
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs border ${
-                      hasLexicalErrors
-                        ? 'bg-red-500/10 border-red-500/30 text-red-300 font-medium'
-                        : 'glass-btn-dark text-zinc-300'
-                    }`}
-                  >
-                    {hasLexicalErrors
-                      ? `Lexical Error · qERR (${lexicalErrors.length})`
-                      : lexer
-                        ? `DFA generated · ${programDFA.states.length} states`
-                        : 'Waiting for input'}
-                  </span>
-                </div>
+              {/* Dynamic Progressive DFA Visualizer + Synced Transition Table */}
+              <LexicalDFAPanel lexer={lexer} programDFA={programDFA} />
 
-                {hasLexicalErrors && (
-                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 flex flex-wrap items-center justify-between gap-2 text-xs text-red-200">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-                      <span>
-                        <strong>Lexical Error in DFA:</strong> {lexicalErrors.length} invalid token(s) rejected at{' '}
-                        <code className="font-mono text-red-300">qERR</code> (
-                        {lexicalErrors
-                          .map((e) => e.lexeme)
-                          .filter(Boolean)
-                          .slice(0, 5)
-                          .join(', ')}
-                        ).
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-4 text-[13px] text-[#8E90A2]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#A79BFF]" /> Start (q0)
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#34D399]" /> Accepting (◎)
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE]" /> Traversed Path
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#F87171]" /> Error (qERR)
-                    </span>
-                  </div>
-
-                  {/* State-by-State DFA Dropdown + Prev/Next Stepper */}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      title="Previous DFA State View"
-                      onClick={() => {
-                        if (dfaViews.length === 0) return;
-                        const idx = dfaViews.findIndex((v) => v.id === dfaMode);
-                        const safeIdx = idx >= 0 ? idx : 0;
-                        const prev = (safeIdx - 1 + dfaViews.length) % dfaViews.length;
-                        setDfaMode(dfaViews[prev].id);
-                      }}
-                      className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-
-                    <GlassDropdown
-                      ariaLabel="Select DFA State View"
-                      options={dfaDropdownOptions}
-                      value={dfaMode}
-                      onChange={(val) => setDfaMode(val)}
-                      menuWidthClass="w-80 sm:w-96"
-                    />
-
-                    <button
-                      type="button"
-                      title="Next DFA State View"
-                      onClick={() => {
-                        if (dfaViews.length === 0) return;
-                        const idx = dfaViews.findIndex((v) => v.id === dfaMode);
-                        const safeIdx = idx >= 0 ? idx : 0;
-                        const next = (safeIdx + 1) % dfaViews.length;
-                        setDfaMode(dfaViews[next].id);
-                      }}
-                      className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  ref={dfaContainerRef}
-                  onMouseDown={(e) => {
-                    if (!dfaSvg) return;
-                    setIsPanning(true);
-                    panStartRef.current = { x: e.clientX - dfaPan.x, y: e.clientY - dfaPan.y };
-                  }}
-                  onMouseMove={(e) => {
-                    if (!isPanning) return;
-                    setDfaPan({
-                      x: e.clientX - panStartRef.current.x,
-                      y: e.clientY - panStartRef.current.y,
-                    });
-                  }}
-                  onMouseUp={() => setIsPanning(false)}
-                  onMouseLeave={() => setIsPanning(false)}
-                  className={`relative rounded-xl dfa-canvas-grid border border-white/[0.08] h-[480px] flex items-center justify-center overflow-hidden select-none ${
-                    dfaSvg ? 'cursor-grab active:cursor-grabbing' : ''
-                  }`}
-                >
-                  {dfaSvg && (
-                    <div
-                      onMouseDown={(e) => e.stopPropagation()}
-                      className="absolute top-3 right-3 z-10 flex items-center gap-1 p-1 rounded-xl bg-[#111118]/85 border border-white/10 backdrop-blur-md shadow-lg"
-                    >
-                      <button
-                        onClick={handleZoomOut}
-                        title="Zoom Out (-)"
-                        className="p-1.5 rounded-lg hover:bg-white/[0.08] text-zinc-300 hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-2 text-xs font-mono text-zinc-300 min-w-[46px] text-center">
-                        {Math.round(dfaZoom * 100)}%
-                      </span>
-                      <button
-                        onClick={handleZoomIn}
-                        title="Zoom In (+)"
-                        className="p-1.5 rounded-lg hover:bg-white/[0.08] text-zinc-300 hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={handleResetZoom}
-                        title="Reset Zoom & Center"
-                        className="p-1.5 rounded-lg hover:bg-white/[0.08] text-zinc-300 hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Maximize2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-
-                  {dfaSvg && (
-                    <div className="absolute bottom-3 left-3 z-10 text-[11px] font-mono text-[#7D7F94] bg-[#0A0B10]/85 px-2.5 py-1 rounded-lg border border-white/[0.06] pointer-events-none">
-                      Scroll to zoom · Drag to pan
-                    </div>
-                  )}
-
-                  {!lexer && dfaMode !== 'complete' ? (
-                    <p className="text-[13px] text-[#7D7F94]">
-                      Tokenize your CYRA program to generate its character-level DFA diagram.
-                    </p>
-                  ) : dfaSvg ? (
-                    <div
-                      className="dfa-svg-host w-full p-4"
-                      style={{
-                        transform: `translate(${dfaPan.x}px, ${dfaPan.y}px) scale(${dfaZoom})`,
-                        transformOrigin: 'center center',
-                        transition: isPanning ? 'none' : 'transform 120ms ease-out',
-                      }}
-                      dangerouslySetInnerHTML={{ __html: dfaSvg }}
-                    />
-                  ) : (
-                    <p className="text-[13px] text-[#7D7F94]">Rendering Graphviz DFA...</p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={() => setDfaMode('execution')}
-                      className={`px-3.5 py-2 rounded-xl text-[13.5px] font-medium cursor-pointer ${
-                        dfaMode === 'execution'
-                          ? 'glass-btn-purple text-white'
-                          : 'glass-btn-dark text-zinc-300'
-                      }`}
-                    >
-                      Program DFA
-                    </button>
-                    {hasLexicalErrors && (
-                      <button
-                        onClick={() => setDfaMode('program-errors')}
-                        className={`px-3.5 py-2 rounded-xl text-[13.5px] font-medium cursor-pointer border ${
-                          dfaMode === 'program-errors'
-                            ? 'bg-red-500/25 border-red-400/50 text-white'
-                            : 'bg-red-500/10 border-red-500/30 text-red-300 hover:bg-red-500/20'
-                        }`}
-                      >
-                        Show Error Path (qERR)
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setDfaMode('complete')}
-                      className={`px-3.5 py-2 rounded-xl text-[13.5px] font-medium cursor-pointer ${
-                        dfaMode === 'complete'
-                          ? 'glass-btn-purple text-white'
-                          : 'glass-btn-dark text-zinc-300'
-                      }`}
-                    >
-                      Complete Language DFA
-                    </button>
-                  </div>
-
-                  {dfaSvg && (
-                    <button
-                      onClick={handleExportSVG}
-                      className="glass-btn-dark flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13.5px] text-zinc-200 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[#A79BFF]" />
-                      <span>Export SVG</span>
-                    </button>
-                  )}
-                </div>
-
-                <p className="text-[13px] text-[#7D7F94]">
-                  <span className="text-[#C4BBFF] font-medium">
-                    {activeDfaView?.label ?? 'DFA View'}:
-                  </span>{' '}
-                  {activeDfaView?.description}{' '}
-                  {lexer && `Traversed states: ${Array.from(lexer.traversedStates).join(' → ')}.`}
-                </p>
-              </section>
-
-              {/* DFA Transition Table Card */}
-              <section className="glass-card rounded-2xl p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-base font-semibold text-white">
-                    {dfaMode === 'complete'
-                      ? 'Master Language DFA Transition Table'
-                      : 'Program DFA Transition Table'}
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-400">
-                    {dfaMode === 'complete'
-                      ? `${CYRA_DFA_TRANSITIONS.length} rules`
-                      : `${programDFA.transitions.length} transitions`}
-                  </span>
-                </div>
-                <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
-                  <table className="w-full text-left border-collapse text-[13px]">
-                    <thead className="sticky top-0 bg-[#101119] border-b border-white/[0.08] text-[#8E90A2]">
-                      <tr>
-                        <th className="py-2.5 px-3 font-medium">Current State</th>
-                        <th className="py-2.5 px-3 font-medium">Input</th>
-                        <th className="py-2.5 px-3 font-medium">Next State</th>
-                        <th className="py-2.5 px-3 font-medium">Meaning</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.06] font-mono">
-                      {dfaMode === 'complete' ? (
-                        CYRA_DFA_TRANSITIONS.map((rule) => {
-                          const hit = lexer?.traversedEdges.has(rule.id);
-                          return (
-                            <tr
-                              key={rule.id}
-                              className={hit ? 'bg-[#8B7CFF]/10 text-zinc-100' : 'text-zinc-400'}
-                            >
-                              <td className="py-2.5 px-3">{rule.from}</td>
-                              <td className="py-2.5 px-3">{rule.label}</td>
-                              <td className="py-2.5 px-3">{rule.to}</td>
-                              <td className="py-2.5 px-3 font-sans">{rule.action}</td>
-                            </tr>
-                          );
-                        })
-                      ) : programDFA.transitions.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="py-4 px-3 text-zinc-500 font-sans">
-                            Tokenize CYRA code to generate dynamic transition rows.
-                          </td>
-                        </tr>
-                      ) : (
-                        programDFA.transitions.map((rule) => {
-                          const hit = activeChainEdgeSet
-                            ? activeChainEdgeSet.has(rule.id)
-                            : true;
-                          return (
-                            <tr
-                              key={rule.id}
-                              className={
-                                rule.isError
-                                  ? hit
-                                    ? 'bg-red-500/12 text-red-200'
-                                    : 'text-red-300/60'
-                                  : hit
-                                    ? 'bg-[#8B7CFF]/10 text-zinc-100'
-                                    : 'text-zinc-500'
-                              }
-                            >
-                              <td className="py-2.5 px-3">{rule.from}</td>
-                              <td className="py-2.5 px-3 text-sky-300">{rule.label}</td>
-                              <td className="py-2.5 px-3">{rule.to}</td>
-                              <td className="py-2.5 px-3 font-sans">{rule.action}</td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              {/* Lexical Error Handler Card */}
+              {/* Lexical Error Handler Card (Strict Phase 01: Lexical Errors Only) */}
               <section className="glass-card rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-semibold text-white">Lexical Error Handler</h3>
@@ -1067,31 +637,11 @@ export function App() {
                 {!compilation ? (
                   <p className="text-[13px] text-[#7D7F94]">No analysis performed yet.</p>
                 ) : !hasLexicalErrors ? (
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-1.5 text-[13px] text-emerald-400">
-                      <Check className="w-4 h-4" />
-                      <span>
-                        No lexical errors detected. All {lexer?.tokens.length ?? 0} tokens generated successfully.
-                      </span>
-                    </div>
-
-                    {syntaxErrors.length > 0 && (
-                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
-                        <div className="flex items-center gap-2">
-                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                          <span>
-                            <strong>Syntax Error (Phase 02):</strong> {syntaxErrors.length} syntax error(s) found after tokenization. Tokens were generated cleanly; inspect syntax errors in Syntax Analyzer.
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectPhase('syntax')}
-                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-100 font-medium hover:bg-amber-500/30 transition-colors cursor-pointer shrink-0"
-                        >
-                          Open Syntax Analyzer
-                        </button>
-                      </div>
-                    )}
+                  <div className="flex items-center gap-1.5 text-[13px] text-emerald-400">
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>
+                      No lexical errors detected. All {lexer?.tokens.length ?? 0} tokens are lexically valid and passed cleanly to Syntax Analysis.
+                    </span>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1165,7 +715,8 @@ export function App() {
               tokens={lexer?.tokens ?? []}
               onChangeSourceCode={(val) => setSourceCode(val)}
               onSelectSample={handleSelectSample}
-              onTabSwitch={(label) => triggerTabPreloader(label, 480)}
+              onTabSwitch={(label) => triggerTabPreloader(label, 950)}
+              onSwitchToLexical={() => handleSelectPhase('lexical')}
             />
           ) : activePhase === 'reserved' ? (
             <ReservedWordsPanel tokens={lexer?.tokens ?? []} />
@@ -1206,6 +757,8 @@ export function App() {
         </main>
       </div>
     </div>
+      )}
+    </>
   );
 }
 
