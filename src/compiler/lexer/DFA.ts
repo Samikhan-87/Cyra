@@ -1,3 +1,5 @@
+import type { LexerResult } from './Lexer';
+
 export interface DFAStateInfo {
   id: string;
   label: string;
@@ -189,12 +191,408 @@ export const LEXICAL_DFA_VIEWS: LexicalDFAView[] = [
   },
 ];
 
+export type LexicalDFAViewId =
+  | 'execution'
+  | 'complete'
+  | DFAScopeId
+  | `state:${string}`
+  | `token:${number}`;
+
+export interface DynamicDFAView {
+  id: LexicalDFAViewId;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  badge: string;
+  description: string;
+  focusStateId?: string;
+  lexemes?: string[];
+}
+
+export interface ProgramDFAState {
+  id: string;
+  isStart?: boolean;
+  isAccepting?: boolean;
+  isError?: boolean;
+  tokenType?: string;
+  acceptedLexeme?: string;
+}
+
+export interface ProgramDFATransition {
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+  action: string;
+  isError?: boolean;
+}
+
+export interface ProgramDFATokenChain {
+  index: number;
+  lexeme: string;
+  tokenType: string;
+  stateIds: string[];
+  edgeIds: string[];
+  acceptStateId: string;
+  isError?: boolean;
+}
+
+export interface ProgramTokenDFA {
+  states: ProgramDFAState[];
+  transitions: ProgramDFATransition[];
+  chains: ProgramDFATokenChain[];
+}
+
+export function extractStateLexemes(
+  lexer: Pick<LexerResult, 'tokens' | 'errors' | 'dfaTrace'> | null
+): Record<string, string[]> {
+  const result: Record<string, Set<string>> = {};
+  if (!lexer) return {};
+
+  const addLex = (stateId: string | undefined, lexeme: string | undefined) => {
+    if (!stateId || !lexeme) return;
+    if (!result[stateId]) result[stateId] = new Set<string>();
+    result[stateId].add(lexeme);
+  };
+
+  for (const tok of lexer.tokens) {
+    addLex(tok.dfaState, tok.lexeme);
+  }
+
+  for (const err of lexer.errors) {
+    addLex('qERR', err.lexeme);
+  }
+
+  for (const step of lexer.dfaTrace) {
+    if (step.tokenType === 'COMMENT') {
+      const compact =
+        step.lexeme.length > 18 ? `${step.lexeme.slice(0, 15)}...` : step.lexeme;
+      addLex(step.toState, compact);
+    }
+  }
+
+  const out: Record<string, string[]> = {};
+  for (const [key, set] of Object.entries(result)) {
+    out[key] = Array.from(set);
+  }
+  return out;
+}
+
+function sanitizeLexeme(lexeme: string, maxLen = 12): string {
+  const cleaned = lexeme.replace(/[\r\n\t]+/g, ' ').trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen - 1)}…`;
+}
+
+function formatLexemePreview(lexemes?: string[]): string {
+  if (!lexemes || lexemes.length === 0) return '';
+  const shown = lexemes.slice(0, 3).map((l) => sanitizeLexeme(l, 12));
+  const extra = lexemes.length > 3 ? ` +${lexemes.length - 3}` : '';
+  return `\n[${shown.join(', ')}${extra}]`;
+}
+
+function getTokenCharLabels(lexeme: string, tokenType: string): string[] {
+  if (!lexeme) return [];
+  if (tokenType === 'STRING') {
+    if (lexeme.length <= 8) return Array.from(lexeme);
+    const inner = lexeme.startsWith('"') && lexeme.endsWith('"') ? lexeme.slice(1, -1) : lexeme;
+    return ['"', sanitizeLexeme(inner, 12), '"'];
+  }
+  if (tokenType === 'LEXICAL_ERROR') {
+    if (lexeme.length <= 10) return Array.from(lexeme);
+    return [sanitizeLexeme(lexeme, 10)];
+  }
+  return Array.from(lexeme);
+}
+
+export function buildProgramTokenDFA(
+  lexer: Pick<LexerResult, 'tokens' | 'errors' | 'dfaTrace' | 'summary'> | null
+): ProgramTokenDFA {
+  const startState: ProgramDFAState = { id: 'q0', isStart: true };
+  if (!lexer) {
+    return { states: [startState], transitions: [], chains: [] };
+  }
+
+  const states: ProgramDFAState[] = [startState];
+  const stateMap = new Map<string, ProgramDFAState>([['q0', startState]]);
+  const transitions: ProgramDFATransition[] = [];
+  const delta = new Map<string, Map<string, string>>();
+  const chains: ProgramDFATokenChain[] = [];
+  const seenEntries = new Set<string>();
+  let nextStateNum = 1;
+
+  interface QueueItem {
+    lexeme: string;
+    tokenType: string;
+    isError: boolean;
+  }
+
+  const items: QueueItem[] = [];
+  for (const tok of lexer.tokens) {
+    const key = `${tok.type}::${tok.lexeme}`;
+    if (!seenEntries.has(key)) {
+      seenEntries.add(key);
+      items.push({ lexeme: tok.lexeme, tokenType: tok.type, isError: false });
+    }
+  }
+  for (const err of lexer.errors) {
+    const lex = err.lexeme ?? '?';
+    const key = `LEXICAL_ERROR::${lex}`;
+    if (!seenEntries.has(key)) {
+      seenEntries.add(key);
+      items.push({ lexeme: lex, tokenType: 'LEXICAL_ERROR', isError: true });
+    }
+  }
+
+  for (const item of items) {
+    const charLabels = getTokenCharLabels(item.lexeme, item.tokenType);
+    if (charLabels.length === 0) continue;
+
+    let currentStateId = 'q0';
+    const stateIds: string[] = ['q0'];
+    const edgeIds: string[] = [];
+
+    for (let i = 0; i < charLabels.length; i++) {
+      const ch = charLabels[i];
+      let outEdges = delta.get(currentStateId);
+      if (!outEdges) {
+        outEdges = new Map<string, string>();
+        delta.set(currentStateId, outEdges);
+      }
+
+      let nextId = outEdges.get(ch);
+      const isLast = i === charLabels.length - 1;
+
+      if (!nextId) {
+        nextId = `q${nextStateNum++}`;
+        outEdges.set(ch, nextId);
+        const newState: ProgramDFAState = { id: nextId };
+        states.push(newState);
+        stateMap.set(nextId, newState);
+
+        const edgeId = `${currentStateId}->${nextId}`;
+        transitions.push({
+          id: edgeId,
+          from: currentStateId,
+          to: nextId,
+          label: ch === ' ' ? '␣' : ch,
+          action: isLast
+            ? item.isError
+              ? `Reject invalid token "${sanitizeLexeme(item.lexeme, 16)}"`
+              : `Accept ${item.tokenType} "${sanitizeLexeme(item.lexeme, 16)}"`
+            : `Read '${sanitizeLexeme(ch, 12)}' toward "${sanitizeLexeme(item.lexeme, 14)}"`,
+          isError: item.isError && isLast,
+        });
+      }
+
+      edgeIds.push(`${currentStateId}->${nextId}`);
+      stateIds.push(nextId);
+      currentStateId = nextId;
+    }
+
+    const terminalState = stateMap.get(currentStateId)!;
+    if (item.isError) {
+      terminalState.isError = true;
+    } else {
+      terminalState.isAccepting = true;
+    }
+    terminalState.tokenType = item.tokenType;
+    terminalState.acceptedLexeme = item.lexeme;
+
+    chains.push({
+      index: chains.length,
+      lexeme: item.lexeme,
+      tokenType: item.tokenType,
+      stateIds,
+      edgeIds,
+      acceptStateId: currentStateId,
+      isError: item.isError,
+    });
+  }
+
+  return { states, transitions, chains };
+}
+
+function getTokenTypeColors(tokenType?: string, isError?: boolean): {
+  fillcolor: string;
+  color: string;
+  fontcolor: string;
+} {
+  if (isError || tokenType === 'LEXICAL_ERROR') {
+    return { fillcolor: '#7F1D1D', color: '#F87171', fontcolor: '#FFFFFF' };
+  }
+  switch (tokenType) {
+    case 'KEYWORD':
+    case 'DATA_TYPE':
+      return { fillcolor: '#2E1065', color: '#A78BFA', fontcolor: '#F5F3FF' };
+    case 'IDENTIFIER':
+      return { fillcolor: '#0C4A6E', color: '#38BDF8', fontcolor: '#F0F9FF' };
+    case 'INTEGER':
+    case 'DECIMAL':
+    case 'BOOLEAN':
+      return { fillcolor: '#064E3B', color: '#34D399', fontcolor: '#ECFDF5' };
+    case 'OPERATOR':
+      return { fillcolor: '#164E63', color: '#22D3EE', fontcolor: '#ECFEFF' };
+    case 'STRING':
+    case 'CHAR':
+      return { fillcolor: '#78350F', color: '#FBBF24', fontcolor: '#FFFBEB' };
+    case 'DELIMITER':
+      return { fillcolor: '#1E1B4B', color: '#818CF8', fontcolor: '#EEF2FF' };
+    default:
+      return { fillcolor: '#064E3B', color: '#34D399', fontcolor: '#ECFDF5' };
+  }
+}
+
+export function generateProgramDFADot(
+  programDFA: ProgramTokenDFA,
+  mode: LexicalDFAViewId
+): string {
+  const isTokenMode = mode.startsWith('token:');
+  const chainIndex = isTokenMode ? Number(mode.slice('token:'.length)) : -1;
+  const activeChain =
+    isTokenMode && Number.isFinite(chainIndex) && chainIndex >= 0
+      ? programDFA.chains[chainIndex] ?? null
+      : null;
+
+  const visibleStateIds = new Set<string>(
+    activeChain ? activeChain.stateIds : programDFA.states.map((s) => s.id)
+  );
+  const visibleEdgeIds = activeChain ? new Set<string>(activeChain.edgeIds) : null;
+
+  const compactTree = !activeChain && programDFA.states.length > 26;
+
+  const lines: string[] = [
+    'digraph CYRA_PROGRAM_DFA {',
+    '  rankdir=LR;',
+    '  bgcolor="transparent";',
+    '  pad="0.35";',
+    `  nodesep="${activeChain ? '0.55' : compactTree ? '0.28' : '0.35'}";`,
+    `  ranksep="${activeChain ? '0.85' : compactTree ? '0.45' : '0.6'}";`,
+    '  splines=true;',
+    '  dpi=110;',
+    `  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=${activeChain ? 13 : 11.5}, style=filled, penwidth=2.1, margin="${activeChain ? '0.2,0.12' : '0.12,0.08'}"];`,
+    `  edge [fontname="JetBrains Mono, Consolas, monospace", fontsize=${activeChain ? 12 : 11}, arrowsize=0.85, penwidth=1.9];`,
+    '  __start [shape=point, width=0.22, color="#A79BFF", fillcolor="#A79BFF"];',
+    '  __start -> q0 [color="#A79BFF", penwidth=2.6];',
+  ];
+
+  for (const state of programDFA.states) {
+    if (!visibleStateIds.has(state.id)) continue;
+
+    let shape = 'circle';
+    let label = state.id;
+    let fillcolor = '#141726';
+    let color = '#475569';
+    let fontcolor = '#E2E8F0';
+    let penwidth = 2.0;
+    let tooltip = `State ${state.id}`;
+
+    if (state.isStart) {
+      label = 'q0\nStart';
+      fillcolor = '#2A2266';
+      color = '#A79BFF';
+      fontcolor = '#FFFFFF';
+      penwidth = 2.8;
+      tooltip = 'Initial start state q0';
+    } else if (state.isAccepting || state.isError) {
+      shape = 'doublecircle';
+      const styled = getTokenTypeColors(state.tokenType, state.isError);
+      fillcolor = styled.fillcolor;
+      color = styled.color;
+      fontcolor = styled.fontcolor;
+      penwidth = 2.5;
+      const preview = sanitizeLexeme(state.acceptedLexeme ?? '', 14);
+      label = `${state.id}\n${state.tokenType}\n"${preview}"`;
+      tooltip = `${state.tokenType}: ${sanitizeLexeme(state.acceptedLexeme ?? '', 30)}`;
+    } else {
+      fillcolor = '#131B2E';
+      color = '#38BDF8';
+      fontcolor = '#BAE6FD';
+      penwidth = 1.9;
+    }
+
+    if (activeChain && state.id === activeChain.acceptStateId && !state.isError) {
+      penwidth = 3.2;
+    }
+
+    lines.push(
+      `  ${state.id} [shape=${shape}, label="${escapeDotLabel(label)}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}, tooltip="${escapeDotLabel(tooltip)}"];`
+    );
+  }
+
+  for (const edge of programDFA.transitions) {
+    if (!visibleStateIds.has(edge.from) || !visibleStateIds.has(edge.to)) continue;
+    if (visibleEdgeIds && !visibleEdgeIds.has(edge.id)) continue;
+
+    const target = programDFA.states.find((s) => s.id === edge.to);
+    const isErrEdge = edge.isError || (activeChain?.isError && edge.to === activeChain.acceptStateId);
+    const color = isErrEdge
+      ? '#F87171'
+      : target?.isAccepting
+        ? getTokenTypeColors(target.tokenType, false).color
+        : '#38BDF8';
+    const fontcolor = isErrEdge ? '#FEE2E2' : '#E0F2FE';
+    const penwidth = activeChain ? 2.6 : 1.9;
+
+    lines.push(
+      `  ${edge.from} -> ${edge.to} [label=" ${escapeDotLabel(edge.label)} ", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}];`
+    );
+  }
+
+  lines.push('}');
+  return lines.join('\n');
+}
+
+export function buildProgramDFAViews(
+  lexer: Pick<LexerResult, 'tokens' | 'errors' | 'dfaTrace' | 'summary' | 'traversedStates' | 'traversedEdges'> | null
+): DynamicDFAView[] {
+  const programDFA = buildProgramTokenDFA(lexer);
+  const views: DynamicDFAView[] = [];
+
+  programDFA.chains.forEach((chain, idx) => {
+    const cleanLex = sanitizeLexeme(chain.lexeme, 16);
+    views.push({
+      id: `token:${idx}`,
+      label: `State ${idx + 1} · "${cleanLex}" (${chain.stateIds[0]} → ${chain.acceptStateId})`,
+      shortLabel: `State ${idx + 1} · ${cleanLex}`,
+      subtitle: chain.stateIds.join(' → '),
+      badge: chain.isError ? 'Error' : chain.tokenType,
+      description: `Character-by-character DFA path recognizing ${chain.tokenType} "${cleanLex}" (${chain.stateIds.length} states).`,
+      focusStateId: chain.acceptStateId,
+      lexemes: [chain.lexeme],
+    });
+  });
+
+  views.push({
+    id: 'execution',
+    label: `Complete Program DFA (${programDFA.states.length} States)`,
+    shortLabel: 'Complete Program DFA',
+    subtitle: `${programDFA.chains.length} unique token(s) · ${programDFA.transitions.length} transitions`,
+    badge: 'Program DFA',
+    description:
+      'Full deterministic prefix-tree DFA built dynamically from all unique tokens and errors in your current CYRA code.',
+  });
+
+  views.push({
+    id: 'complete',
+    label: `CYRA Master Language DFA (${CYRA_DFA_STATES.length} Category States)`,
+    shortLabel: 'Master Language DFA',
+    subtitle: `All ${CYRA_DFA_STATES.length} category states · path highlighted`,
+    badge: 'Full Language',
+    description:
+      'General 21-state CYRA lexical category automaton with the current program’s traversed categories highlighted.',
+  });
+
+  return views;
+}
+
 export interface DFADotOptions {
-  mode: 'complete' | 'execution' | DFAScopeId;
+  mode: LexicalDFAViewId;
   traversedStates: Set<string>;
   traversedEdges: Set<string>;
   errorStates: Set<string>;
   selectedState?: string | null;
+  stateLexemes?: Record<string, string[]>;
 }
 
 function escapeDotLabel(text: string): string {
@@ -202,9 +600,11 @@ function escapeDotLabel(text: string): string {
 }
 
 export function generateDFADot(options: DFADotOptions): string {
-  const { mode, traversedStates, traversedEdges, errorStates, selectedState } = options;
+  const { mode, traversedStates, traversedEdges, errorStates, selectedState, stateLexemes } = options;
   const viewMeta = LEXICAL_DFA_VIEWS.find((v) => v.id === mode);
-  const isFocusedSubgraph = Boolean(viewMeta?.states);
+  const isStateMode = mode.startsWith('state:');
+  const focusStateId = isStateMode ? mode.slice('state:'.length) : null;
+  const isFocusedSubgraph = Boolean(viewMeta?.states) || isStateMode;
 
   const lines: string[] = [
     'digraph CYRA_LEXICAL_DFA {',
@@ -217,13 +617,32 @@ export function generateDFADot(options: DFADotOptions): string {
     '  dpi=110;',
     '  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=13, style=filled, penwidth=2.3, margin="0.22,0.14"];',
     '  edge [fontname="JetBrains Mono, Consolas, monospace", fontsize=11.5, arrowsize=0.95, penwidth=2.0];',
-    '  __start [shape=point, width=0.22, color="#A79BFF", fillcolor="#A79BFF"];',
-    '  __start -> q0 [color="#A79BFF", penwidth=2.8];',
   ];
 
-  // Determine which states to include
-  const activeStates = new Set<string>(['q0']);
-  if (mode === 'execution') {
+  // Determine edges and states to include
+  const activeStates = new Set<string>();
+  let allowedEdgeIds: Set<string> | null = null;
+
+  if (focusStateId) {
+    activeStates.add(focusStateId);
+    const traversedTouching = CYRA_DFA_TRANSITIONS.filter(
+      (rule) =>
+        (rule.from === focusStateId || rule.to === focusStateId) && traversedEdges.has(rule.id)
+    );
+    const touchingRules =
+      traversedTouching.length > 0
+        ? traversedTouching
+        : CYRA_DFA_TRANSITIONS.filter(
+            (rule) => rule.from === focusStateId || rule.to === focusStateId
+          );
+
+    allowedEdgeIds = new Set(touchingRules.map((r) => r.id));
+    for (const r of touchingRules) {
+      activeStates.add(r.from);
+      activeStates.add(r.to);
+    }
+  } else if (mode === 'execution') {
+    activeStates.add('q0');
     for (const s of traversedStates) activeStates.add(s);
     for (const e of traversedEdges) {
       const [from, to] = e.split('->');
@@ -231,9 +650,15 @@ export function generateDFADot(options: DFADotOptions): string {
       if (to) activeStates.add(to);
     }
   } else if (viewMeta?.states) {
+    activeStates.add('q0');
     for (const s of viewMeta.states) activeStates.add(s);
   } else {
     for (const s of CYRA_DFA_STATES) activeStates.add(s.id);
+  }
+
+  if (activeStates.has('q0')) {
+    lines.push('  __start [shape=point, width=0.22, color="#A79BFF", fillcolor="#A79BFF"];');
+    lines.push('  __start -> q0 [color="#A79BFF", penwidth=2.8];');
   }
 
   for (const state of CYRA_DFA_STATES) {
@@ -242,6 +667,7 @@ export function generateDFADot(options: DFADotOptions): string {
     const isTraversed = traversedStates.has(state.id);
     const isErrorHit = errorStates.has(state.id);
     const isSelected = selectedState === state.id;
+    const isFocusTarget = focusStateId === state.id;
 
     let shape = state.isAccepting ? 'doublecircle' : 'circle';
     let fillcolor = '#141726';
@@ -256,7 +682,7 @@ export function generateDFADot(options: DFADotOptions): string {
       penwidth = 2.8;
     } else if (state.isError) {
       shape = 'doublecircle';
-      if (isErrorHit || mode === 'errors') {
+      if (isErrorHit || mode === 'errors' || isFocusTarget) {
         fillcolor = '#7F1D1D';
         color = '#F87171';
         fontcolor = '#FFFFFF';
@@ -286,18 +712,29 @@ export function generateDFADot(options: DFADotOptions): string {
       penwidth = 2.2;
     }
 
-    if (isSelected) {
-      color = '#F59E0B';
-      penwidth = 3.2;
+    if (isSelected || isFocusTarget) {
+      color = '#FBBF24';
+      penwidth = 3.6;
     }
 
+    let nodeLabel = state.label;
+    if ((mode === 'execution' || isStateMode) && state.id !== 'q0' && state.id !== 'q8') {
+      const preview = formatLexemePreview(stateLexemes?.[state.id]);
+      if (preview) {
+        nodeLabel += preview;
+      }
+    }
+
+    const extraFontSize = isFocusTarget ? ', fontsize=14' : '';
     lines.push(
-      `  ${state.id} [shape=${shape}, label="${escapeDotLabel(state.label)}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}, tooltip="${escapeDotLabel(state.description)}"];`
+      `  ${state.id} [shape=${shape}, label="${escapeDotLabel(nodeLabel)}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}${extraFontSize}, tooltip="${escapeDotLabel(state.description)}"];`
     );
   }
 
   for (const rule of CYRA_DFA_TRANSITIONS) {
     if (!activeStates.has(rule.from) || !activeStates.has(rule.to)) continue;
+    if (allowedEdgeIds && !allowedEdgeIds.has(rule.id)) continue;
+
     const isTraversed = traversedEdges.has(rule.id);
 
     if (mode === 'execution' && !isTraversed) continue;
@@ -329,8 +766,18 @@ export function generateDFADot(options: DFADotOptions): string {
       }
     }
 
+    let edgeLabel = rule.label;
+    if (rule.id === 'q1->q6' && (mode === 'execution' || isStateMode)) {
+      const wordOps = (stateLexemes?.['q6'] ?? []).filter((op) => op !== '=');
+      if (wordOps.length > 0) {
+        const shown = wordOps.slice(0, 3).map((op) => sanitizeLexeme(op, 10));
+        const extra = wordOps.length > 3 ? ` +${wordOps.length - 3}` : '';
+        edgeLabel = `${shown.join(', ')}${extra}`;
+      }
+    }
+
     lines.push(
-      `  ${rule.from} -> ${rule.to} [label=" ${escapeDotLabel(rule.label)} ", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}];`
+      `  ${rule.from} -> ${rule.to} [label=" ${escapeDotLabel(edgeLabel)} ", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}];`
     );
   }
 

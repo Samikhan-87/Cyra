@@ -170,11 +170,20 @@ export function buildLR0Automaton(
     }
   }
 
+  const initialFocus = !activeStateId && states.length > 45 ? states[0]?.id : undefined;
+
   return {
     states,
     transitions,
     truncated,
-    dot: generateLRAutomatonDot(states, transitions, false, activeStateId, activeEdgeId),
+    dot: generateLRAutomatonDot(
+      states,
+      transitions,
+      false,
+      activeStateId,
+      activeEdgeId,
+      initialFocus
+    ),
   };
 }
 
@@ -361,11 +370,20 @@ export function buildCLR1Automaton(
     }
   }
 
+  const initialFocus = !activeStateId && states.length > 45 ? states[0]?.id : undefined;
+
   return {
     states,
     transitions,
     truncated,
-    dot: generateLRAutomatonDot(states, transitions, true, activeStateId, activeEdgeId),
+    dot: generateLRAutomatonDot(
+      states,
+      transitions,
+      true,
+      activeStateId,
+      activeEdgeId,
+      initialFocus
+    ),
   };
 }
 
@@ -467,12 +485,21 @@ export function buildLALR1Automaton(
 
   const lalrTransitions = Array.from(trMap.values());
 
+  const initialFocus = !activeStateId && lalrStates.length > 45 ? lalrStates[0]?.id : undefined;
+
   return {
     states: lalrStates,
     transitions: lalrTransitions,
     lalrMerges,
     truncated: clr.truncated,
-    dot: generateLRAutomatonDot(lalrStates, lalrTransitions, true, activeStateId, activeEdgeId),
+    dot: generateLRAutomatonDot(
+      lalrStates,
+      lalrTransitions,
+      true,
+      activeStateId,
+      activeEdgeId,
+      initialFocus
+    ),
   };
 }
 
@@ -500,19 +527,31 @@ export function generateLRAutomatonDot(
   focusStateId?: string | 'ALL'
 ): string {
   const isFocused = Boolean(focusStateId && focusStateId !== 'ALL');
-  const visibleTransitions = isFocused
-    ? transitions.filter((tr) => tr.from === focusStateId || tr.to === focusStateId)
-    : transitions;
+  const isCappedOverview = !isFocused && states.length > 45;
+  const maxOverviewStates = 55;
 
   const visibleStateIds = new Set<string>();
+  let visibleTransitions: AutomatonTransition[];
+
   if (isFocused && focusStateId) {
+    visibleTransitions = transitions.filter(
+      (tr) => tr.from === focusStateId || tr.to === focusStateId
+    );
     visibleStateIds.add(focusStateId);
     for (const tr of visibleTransitions) {
       visibleStateIds.add(tr.from);
       visibleStateIds.add(tr.to);
     }
+  } else if (isCappedOverview) {
+    for (const st of states.slice(0, maxOverviewStates)) {
+      visibleStateIds.add(st.id);
+    }
+    visibleTransitions = transitions.filter(
+      (tr) => visibleStateIds.has(tr.from) && visibleStateIds.has(tr.to)
+    );
   } else {
     for (const st of states) visibleStateIds.add(st.id);
+    visibleTransitions = transitions;
   }
 
   const visibleStates = states.filter((st) => visibleStateIds.has(st.id));
@@ -522,9 +561,9 @@ export function generateLRAutomatonDot(
     '  rankdir=LR;',
     '  bgcolor="transparent";',
     '  pad="0.4";',
-    '  nodesep="0.55";',
-    '  ranksep="0.85";',
-    '  splines=true;',
+    `  nodesep="${isCappedOverview ? '0.32' : '0.55'}";`,
+    `  ranksep="${isCappedOverview ? '0.55' : '0.85'}";`,
+    `  splines=${isCappedOverview ? 'false' : 'true'};`,
     '  dpi=108;',
     '  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=11, style="filled,rounded", penwidth=2.0, margin="0.2,0.14"];',
     '  edge [fontname="JetBrains Mono, Consolas, monospace", fontsize=10, arrowsize=0.88, penwidth=1.8];',
@@ -541,15 +580,22 @@ export function generateLRAutomatonDot(
   for (const st of visibleStates) {
     const active = st.id === activeStateId;
     const isFocusTarget = isFocused && st.id === focusStateId;
-    const limit = isFocusTarget ? 25 : maxShownItems;
-    const shown = st.items.slice(0, limit).map((it) => formatItemLine(it, includeLookahead));
-    if (st.items.length > limit) {
-      shown.push(`... +${st.items.length - limit} more`);
+    const header =
+      st.mergedFrom && st.mergedFrom.length > 1
+        ? `${st.id} [Merged: ${st.mergedFrom.join('+')}]`
+        : st.id;
+
+    let label: string;
+    if (isCappedOverview) {
+      label = `${header}\\n(${st.items.length} items)`;
+    } else {
+      const limit = isFocusTarget ? 25 : maxShownItems;
+      const shown = st.items.slice(0, limit).map((it) => formatItemLine(it, includeLookahead));
+      if (st.items.length > limit) {
+        shown.push(`... +${st.items.length - limit} more`);
+      }
+      label = `${header}\\n${shown.join('\\n')}`;
     }
-    const header = st.mergedFrom && st.mergedFrom.length > 1
-      ? `${st.id} [Merged: ${st.mergedFrom.join('+')}]`
-      : st.id;
-    const label = `${header}\\n${shown.join('\\n')}`;
 
     let fillcolor = '#141726';
     let color = '#64748B';
@@ -602,6 +648,13 @@ export function generateLRAutomatonDot(
     const style = isGoto ? 'dashed' : 'solid';
     lines.push(
       `  "${escapeDot(tr.from)}" -> "${escapeDot(tr.to)}" [label=" ${escapeDot(tr.symbol)} ", color="${color}", fontcolor="${fontcolor}", style=${style}, penwidth=${active ? 2.9 : 1.9}];`
+    );
+  }
+
+  if (isCappedOverview) {
+    const hiddenCount = states.length - visibleStates.length;
+    lines.push(
+      `  __more [shape=note, label="+${hiddenCount} additional states\\nSelect any state from dropdown to inspect", fillcolor="#1E1B4B", color="#A79BFF", fontcolor="#D8D2FF", penwidth=1.8];`
     );
   }
 

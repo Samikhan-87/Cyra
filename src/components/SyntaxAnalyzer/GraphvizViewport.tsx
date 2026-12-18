@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { instance } from '@viz-js/viz';
-import { Download, Image as ImageIcon, Maximize2, Minus, Plus } from 'lucide-react';
+import { AlertTriangle, Download, Image as ImageIcon, Maximize2, Minus, Plus } from 'lucide-react';
+import { getVizInstance } from '../../utils/vizInstance';
+
+const MAX_SAFE_DOT_CHARS = 120_000;
 
 interface GraphvizViewportProps {
   dot: string;
@@ -18,7 +20,9 @@ export function GraphvizViewport({
   onSelectNodeId,
 }: GraphvizViewportProps) {
   const [svg, setSvg] = useState('');
+  const [rendering, setRendering] = useState(false);
   const [renderErr, setRenderErr] = useState<string | null>(null);
+  const [tooLargeWarning, setTooLargeWarning] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -29,23 +33,48 @@ export function GraphvizViewport({
   useEffect(() => {
     if (!dot) {
       setSvg('');
+      setRendering(false);
       setRenderErr(null);
+      setTooLargeWarning(null);
       return;
     }
+
+    if (dot.length > MAX_SAFE_DOT_CHARS) {
+      setSvg('');
+      setRendering(false);
+      setRenderErr(null);
+      setTooLargeWarning(
+        `Diagram graph exceeds safe browser rendering limit (${Math.round(dot.length / 1000)} KB DOT). Inspect individual states from the dropdown above or enable Compact View.`
+      );
+      return;
+    }
+
     let cancelled = false;
-    instance()
-      .then((viz) => {
-        if (cancelled) return;
-        const out = viz.renderString(dot, { format: 'svg' });
-        setSvg(out);
-        setRenderErr(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setRenderErr(err instanceof Error ? err.message : String(err));
-      });
+    setTooLargeWarning(null);
+    setRenderErr(null);
+    setRendering(true);
+
+    // Yield a frame before running WASM layout so rapid tab/parser clicks stay responsive
+    const timer = window.setTimeout(() => {
+      getVizInstance()
+        .then((viz) => {
+          if (cancelled) return;
+          const out = viz.renderString(dot, { format: 'svg' });
+          if (cancelled) return;
+          setSvg(out);
+          setRendering(false);
+          setRenderErr(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setRendering(false);
+          setRenderErr(err instanceof Error ? err.message : String(err));
+        });
+    }, 16);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [dot]);
 
@@ -161,7 +190,7 @@ export function GraphvizViewport({
           svg ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
-        {svg && (
+        {svg && !rendering && (
           <div
             onMouseDown={(e) => e.stopPropagation()}
             className="absolute top-3 right-3 z-10 flex items-center gap-1 p-1 rounded-xl bg-[#111118]/85 border border-white/10 backdrop-blur-md shadow-lg"
@@ -196,16 +225,23 @@ export function GraphvizViewport({
           </div>
         )}
 
-        {svg && (
+        {svg && !rendering && (
           <div className="absolute bottom-3 left-3 z-10 text-[11px] font-mono text-[#7D7F94] bg-[#0A0B10]/85 px-2.5 py-1 rounded-lg border border-white/[0.06] pointer-events-none">
             Scroll to zoom · Drag to pan{onSelectNodeId ? ' · Click state to inspect' : ''}
           </div>
         )}
 
-        {renderErr ? (
+        {tooLargeWarning ? (
+          <div className="max-w-md mx-auto p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>{tooLargeWarning}</span>
+          </div>
+        ) : renderErr ? (
           <p className="text-xs font-mono text-red-400 p-4">{renderErr}</p>
         ) : !dot ? (
           <p className="text-[13px] text-[#7D7F94]">{emptyMessage}</p>
+        ) : rendering ? (
+          <p className="text-[13px] text-[#8E90A2]">Rendering Graphviz diagram...</p>
         ) : svg ? (
           <div
             ref={svgHostRef}
@@ -222,7 +258,7 @@ export function GraphvizViewport({
         )}
       </div>
 
-      {svg && (
+      {svg && !tooLargeWarning && (
         <div className="flex items-center justify-end gap-2">
           <button
             type="button"

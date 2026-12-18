@@ -24,6 +24,21 @@ import {
 
 export type LRParserVariant = 'lr0' | 'slr1' | 'clr1' | 'lalr1';
 
+interface CachedLRArtifacts {
+  augGrammar: Grammar;
+  ff: FirstFollowResult;
+  automaton: AutomatonData;
+  table: ParsingTableData;
+}
+
+const lrArtifactCache = new Map<string, CachedLRArtifacts>();
+const MAX_LR_CACHE = 16;
+
+function getGrammarCacheKey(grammar: Grammar, variant: LRParserVariant): string {
+  const prodsSig = grammar.productions.map((p) => `${p.lhs}->${p.rhs.join(' ')}`).join(';');
+  return `${variant}::${grammar.startSymbol}::${prodsSig}`;
+}
+
 export function buildLRParsingTable(
   augGrammar: Grammar,
   automaton: AutomatonData,
@@ -139,24 +154,35 @@ export function runLRParser(
 ): ParserExecutionResult {
   const startTime = performance.now();
   const validation = validateGrammar(grammar);
-  const augGrammar = augmentGrammar(grammar);
-  const ff = computeFirstAndFollow(augGrammar);
-
-  const automaton =
-    variant === 'lr0'
-      ? buildLR0Automaton(augGrammar)
-      : variant === 'slr1'
+  const cacheKey = getGrammarCacheKey(grammar, variant);
+  let cached = lrArtifactCache.get(cacheKey);
+  if (!cached) {
+    const augGrammar = augmentGrammar(grammar);
+    const ff = computeFirstAndFollow(augGrammar);
+    const automaton =
+      variant === 'lr0'
         ? buildLR0Automaton(augGrammar)
-        : variant === 'clr1'
-          ? buildCLR1Automaton(augGrammar, ff)
-          : buildLALR1Automaton(augGrammar, ff);
+        : variant === 'slr1'
+          ? buildLR0Automaton(augGrammar)
+          : variant === 'clr1'
+            ? buildCLR1Automaton(augGrammar, ff)
+            : buildLALR1Automaton(augGrammar, ff);
+    const table = buildLRParsingTable(augGrammar, automaton, variant, ff);
+    cached = { augGrammar, ff, automaton, table };
+    if (lrArtifactCache.size >= MAX_LR_CACHE) {
+      const oldestKey = lrArtifactCache.keys().next().value;
+      if (oldestKey !== undefined) lrArtifactCache.delete(oldestKey);
+    }
+    lrArtifactCache.set(cacheKey, cached);
+  }
 
-  const table = buildLRParsingTable(augGrammar, automaton, variant, ff);
+  const { augGrammar, ff, table } = cached;
+  const automaton: AutomatonData = { ...cached.automaton };
 
   const compatibilityNotes: string[] = [];
   if (automaton.truncated) {
     compatibilityNotes.push(
-      'Automaton reached state limit (250 states) for this grammar; consider a smaller subset or LALR(1).'
+      'Automaton reached state limit (2500 states) for this grammar; consider a smaller subset or LALR(1).'
     );
   }
   if (table.conflicts.length > 0) {
@@ -186,19 +212,20 @@ export function runLRParser(
   let finalTree: ParseTreeNode | null = null;
 
   const newNodeId = () => `lr${nodeSeq++}`;
+  const captureSnapshots = inputTokens.length <= 35;
   const formatStack = () =>
     stack.map((f) => (f.symbol ? `${f.symbol} ${f.stateId}` : f.stateId));
   const remaining = () => inputTokens.slice(cursor).map((t) => t.terminal);
 
-  const snapshotCurrentForest = (): ParseTreeNode | null => {
+  const snapshotCurrentForest = (deepClone = true): ParseTreeNode | null => {
     const nodes = stack.map((f) => f.treeNode).filter(Boolean) as ParseTreeNode[];
     if (nodes.length === 0) return null;
-    if (nodes.length === 1) return cloneTree(nodes[0]);
+    if (nodes.length === 1) return deepClone ? cloneTree(nodes[0]) : nodes[0];
     return {
       id: 'partial-root',
       symbol: `${grammar.startSymbol} (partial)`,
       kind: 'non-terminal',
-      children: nodes.map((n) => cloneTree(n)!),
+      children: deepClone ? nodes.map((n) => cloneTree(n)!) : nodes,
     };
   };
 
@@ -244,7 +271,7 @@ export function runLRParser(
             : `Review syntax near '${tok.lexeme}' on line ${tok.line}.`,
       };
       errors.push(detail);
-      finalTree = snapshotCurrentForest();
+      finalTree = snapshotCurrentForest(captureSnapshots);
       steps.push({
         step: stepNum++,
         stack: formatStack(),
@@ -253,7 +280,7 @@ export function runLRParser(
         currentToken: tok.lexeme,
         activeStateId: topState,
         activeTableCell: { row: topState, col: lookahead },
-        parseTreeSnapshot: cloneTree(finalTree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : finalTree,
         explanation: detail.explanation,
         isError: true,
       });
@@ -265,7 +292,7 @@ export function runLRParser(
 
     if (chosenAction === 'acc') {
       accepted = true;
-      finalTree = stack[stack.length - 1]?.treeNode ?? snapshotCurrentForest();
+      finalTree = stack[stack.length - 1]?.treeNode ?? snapshotCurrentForest(false);
       steps.push({
         step: stepNum++,
         stack: formatStack(),
@@ -275,7 +302,7 @@ export function runLRParser(
         activeStateId: topState,
         activeTableCell: { row: topState, col: lookahead },
         activeTreeNodeId: finalTree?.id,
-        parseTreeSnapshot: cloneTree(finalTree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : finalTree,
         explanation: `ACTION[${topState}, $] = ACCEPT. Input parsed completely.`,
         isAccept: true,
       });
@@ -295,7 +322,9 @@ export function runLRParser(
       };
       stack.push({ stateId: nextState, symbol: lookahead, treeNode: leaf });
       cursor++;
-      finalTree = snapshotCurrentForest();
+      if (captureSnapshots) {
+        finalTree = snapshotCurrentForest(true);
+      }
 
       steps.push({
         step: stepNum++,
@@ -307,7 +336,7 @@ export function runLRParser(
         activeEdgeId: `${topState}->${nextState}:${lookahead}`,
         activeTableCell: { row: topState, col: lookahead },
         activeTreeNodeId: leaf.id,
-        parseTreeSnapshot: cloneTree(finalTree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : undefined,
         explanation: `Shifted token '${tok.lexeme}' (${lookahead}) and transitioned ${topState} → ${nextState}.`,
       });
       continue;
@@ -365,7 +394,9 @@ export function runLRParser(
       }
 
       stack.push({ stateId: gotoEntry, symbol: prod.lhs, treeNode: parentNode });
-      finalTree = snapshotCurrentForest();
+      if (captureSnapshots) {
+        finalTree = snapshotCurrentForest(true);
+      }
       const prodText = formatProduction(prod);
 
       steps.push({
@@ -380,20 +411,26 @@ export function runLRParser(
         activeEdgeId: `${exposedState}->${gotoEntry}:${prod.lhs}`,
         activeTableCell: { row: topState, col: lookahead },
         activeTreeNodeId: parentNode.id,
-        parseTreeSnapshot: cloneTree(finalTree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : undefined,
         explanation: `Reduced ${prodText} (popped ${popCount}), then GOTO[${exposedState}, ${prod.lhs}] = ${gotoEntry}.`,
       });
     }
   }
 
+  if (!finalTree) {
+    finalTree = snapshotCurrentForest(false);
+  }
+
   const last = steps[steps.length - 1];
   const includeLA = variant === 'clr1' || variant === 'lalr1';
+  const defaultFocus = automaton.states.length > 45 ? (last?.activeStateId ?? automaton.states[0]?.id) : undefined;
   automaton.dot = generateLRAutomatonDot(
     automaton.states,
     automaton.transitions,
     includeLA,
     last?.activeStateId,
-    last?.activeEdgeId
+    last?.activeEdgeId,
+    defaultFocus
   );
 
   return {

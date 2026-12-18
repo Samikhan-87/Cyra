@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { GRAMMAR_PRESETS } from '../../compiler/syntax/grammarPresets';
 import { parseGrammarText } from '../../compiler/syntax/grammarModel';
 import { runSyntaxAnalysis } from '../../compiler/syntax/syntaxEngine';
+import {
+  compactParseTree,
+  countParseTreeNodes,
+  generateParseTreeDot,
+} from '../../compiler/syntax/parseTreeBuilder';
 import { CYRA_SAMPLES } from '../../samples/samples';
 
 const cyraGrammar = GRAMMAR_PRESETS.find((g) => g.id === 'cyra-default')!;
@@ -67,5 +72,22 @@ describe('Top-Down Parsers: Recursive Descent, Non-Recursive Predictive, LL(1)',
     const ffConflict = parseGrammarText("S -> i E t S S' | a\nS' -> e S | ε\nE -> b", 'S');
     const danglingElse = runSyntaxAnalysis('i b t a e a', ffConflict, 'll1');
     expect(danglingElse.parsingTable.conflicts.some((c) => c.type === 'FIRST/FOLLOW')).toBe(true);
+  });
+
+  it('compacts large parse trees and caps Graphviz DOT output safely', () => {
+    const arith = CYRA_SAMPLES.find((s) => s.id === 'arithmetic')!;
+    const res = runSyntaxAnalysis(arith.code, cyraGrammar, 'll1');
+    expect(res.accepted).toBe(true);
+    const fullCount = countParseTreeNodes(res.parseTree);
+    const compacted = compactParseTree(res.parseTree);
+    const compactCount = countParseTreeNodes(compacted);
+    expect(compactCount).toBeLessThan(fullCount / 2);
+
+    const boundedDot = generateParseTreeDot(res.parseTree, undefined, {
+      compact: true,
+      maxNodes: 160,
+    });
+    expect(boundedDot).toContain('digraph ParseTree');
+    expect(boundedDot.length).toBeLessThan(28_000);
   });
 });

@@ -2,7 +2,7 @@ import type { Diagnostic } from '../../diagnostics/Diagnostic';
 import { computeFirstAndFollow } from '../firstFollowCalculator';
 import { EOF_SYMBOL, EPSILON, formatProduction, isEpsilonRhs } from '../grammarModel';
 import { validateGrammar } from '../grammarValidator';
-import { cloneTree, findAndReplaceNode, generateParseTreeDot } from '../parseTreeBuilder';
+import { cloneTree, generateParseTreeDot } from '../parseTreeBuilder';
 import type {
   AutomatonData,
   AutomatonState,
@@ -190,7 +190,9 @@ export function runRecursiveDescentParser(
     kind: 'non-terminal',
     children: [],
   };
-  let tree: ParseTreeNode = rootNode;
+  const tree: ParseTreeNode = rootNode;
+  const nodeById = new Map<string, ParseTreeNode>([[rootNode.id, rootNode]]);
+  const captureSnapshots = inputTokens.length <= 35;
 
   const peekTok = (): MappedInputToken =>
     inputTokens[cursor] ?? {
@@ -212,12 +214,12 @@ export function runRecursiveDescentParser(
   const matchTerminal = (expected: string, nodeId: string, currentNt: string) => {
     const tok = peekTok();
     if (tok.terminal === expected) {
-      tree = findAndReplaceNode(tree, nodeId, (n) => ({
-        ...n,
-        lexeme: tok.lexeme,
-        line: tok.line,
-        column: tok.column,
-      }));
+      const targetNode = nodeById.get(nodeId);
+      if (targetNode) {
+        targetNode.lexeme = tok.lexeme;
+        targetNode.line = tok.line;
+        targetNode.column = tok.column;
+      }
       cursor++;
       steps.push({
         step: stepNum++,
@@ -229,7 +231,7 @@ export function runRecursiveDescentParser(
         action: `match('${expected}')`,
         activeStateId: fnId(currentNt),
         activeTreeNodeId: nodeId,
-        parseTreeSnapshot: cloneTree(tree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
         explanation: `Inside parse_${currentNt}(): matched terminal '${expected}' (lexeme '${tok.lexeme}').`,
       });
     } else {
@@ -256,7 +258,7 @@ export function runRecursiveDescentParser(
         action: `Error: expected '${expected}', got '${tok.lexeme}'`,
         activeStateId: 'ERROR',
         activeEdgeId: `${fnId(currentNt)}->ERROR`,
-        parseTreeSnapshot: cloneTree(tree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
         explanation: detail.explanation,
         isError: true,
       });
@@ -304,7 +306,7 @@ export function runRecursiveDescentParser(
           action: `Error in parse_${nt}(): unexpected '${tok.lexeme}'`,
           activeStateId: 'ERROR',
           activeTableCell: { row: nt, col: lookahead },
-          parseTreeSnapshot: cloneTree(tree),
+          parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
           explanation: detail.explanation,
           isError: true,
         });
@@ -328,11 +330,14 @@ export function runRecursiveDescentParser(
             children: [],
           }));
 
-      tree = findAndReplaceNode(tree, nodeId, (n) => ({
-        ...n,
-        productionId: chosen.id,
-        children: childNodes,
-      }));
+      const parentNode = nodeById.get(nodeId);
+      if (parentNode) {
+        parentNode.productionId = chosen.id;
+        parentNode.children = childNodes;
+      }
+      for (const ch of childNodes) {
+        nodeById.set(ch.id, ch);
+      }
 
       steps.push({
         step: stepNum++,
@@ -347,7 +352,7 @@ export function runRecursiveDescentParser(
         activeEdgeId: parentFn ? `${fnId(parentFn)}->${fnId(nt)}` : `ENTRY->${fnId(nt)}`,
         activeTableCell: { row: nt, col: lookahead },
         activeTreeNodeId: nodeId,
-        parseTreeSnapshot: cloneTree(tree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
         explanation: `Entered parse_${nt}() on lookahead '${lookahead}'; selected ${prodText}.`,
       });
 

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Lexer } from '../../compiler/lexer/Lexer';
-import { generateDFADot } from '../../compiler/lexer/DFA';
+import {
+  buildProgramDFAViews,
+  buildProgramTokenDFA,
+  extractStateLexemes,
+  generateDFADot,
+  generateProgramDFADot,
+} from '../../compiler/lexer/DFA';
+import {
+  CYRA_OPERATOR_SPECS,
+  CYRA_RESERVED_WORD_SPECS,
+} from '../../compiler/lexer/TokenTypes';
 
 describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
   it('recognizes all 10 reserved words accurately', () => {
@@ -120,5 +130,76 @@ describe('CYRA Lexer (Pure Cyber-CYRA)', () => {
     expect(completeDot).toContain('digraph CYRA_LEXICAL_DFA');
     expect(completeDot).toContain('qERR');
     expect(execDot).toContain('q1 -> q6');
+  });
+
+  it('builds genuinely distinct character-level prefix-tree DFAs per program', () => {
+    const progA = new Lexer('define num a = 20;').tokenize();
+    const progB = new Lexer('define dec sami = 777 boost 98u;').tokenize();
+
+    const dfaA = buildProgramTokenDFA(progA);
+    const dfaB = buildProgramTokenDFA(progB);
+
+    // Strictly distinct states & transitions between two programs
+    expect(dfaA.states.length).not.toBe(dfaB.states.length);
+    const acceptedA = dfaA.chains.map((c) => c.lexeme);
+    const acceptedB = dfaB.chains.map((c) => c.lexeme);
+    expect(acceptedA).toContain('20');
+    expect(acceptedA).not.toContain('sami');
+    expect(acceptedB).toContain('sami');
+    expect(acceptedB).toContain('777');
+    expect(acceptedB).toContain('98u');
+
+    // Shared prefix merging: 'define' and 'dec' share q0 -> d -> e
+    const dTransitionsFromQ0 = dfaB.transitions.filter((t) => t.from === 'q0' && t.label === 'd');
+    expect(dTransitionsFromQ0).toHaveLength(1);
+    const eState = dTransitionsFromQ0[0].to;
+    const eTransitions = dfaB.transitions.filter((t) => t.from === eState && t.label === 'e');
+    expect(eTransitions).toHaveLength(1);
+
+    // Views list State 1, State 2, ..., execution (Program DFA), and lastly complete (Master Language DFA)
+    const viewsB = buildProgramDFAViews(progB);
+    expect(viewsB[0].id).toBe('token:0');
+    expect(viewsB[0].label).toContain('State 1');
+    expect(viewsB[1].id).toBe('token:1');
+    expect(viewsB[1].label).toContain('State 2');
+    expect(viewsB[viewsB.length - 2].id).toBe('execution');
+    expect(viewsB[viewsB.length - 1].id).toBe('complete');
+
+    // DOT rendering for single token chain & full merged program DFA
+    const token0Dot = generateProgramDFADot(dfaB, 'token:0');
+    const fullProgDot = generateProgramDFADot(dfaB, 'execution');
+    expect(token0Dot).toContain('digraph CYRA_PROGRAM_DFA');
+    expect(token0Dot).toContain('define');
+    expect(fullProgDot).toContain('sami');
+    expect(fullProgDot).toContain('777');
+    expect(fullProgDot).toContain('LEXICAL_ERROR');
+
+    // Legacy category-level state focus helper remains functional
+    const lexemes = extractStateLexemes(progB);
+    const q2Dot = generateDFADot({
+      mode: 'state:q2',
+      traversedStates: progB.traversedStates,
+      traversedEdges: progB.traversedEdges,
+      errorStates: progB.errorStates,
+      stateLexemes: lexemes,
+    });
+    expect(q2Dot).toContain('777');
+  });
+
+  it('exposes complete CYRA reserved word and operator specifications', () => {
+    expect(CYRA_RESERVED_WORD_SPECS).toHaveLength(10);
+    expect(CYRA_OPERATOR_SPECS).toHaveLength(17);
+    expect(CYRA_RESERVED_WORD_SPECS.map((r) => r.word)).toEqual([
+      'module',
+      'define',
+      'num',
+      'dec',
+      'text',
+      'bool',
+      'guard',
+      'fallback',
+      'cycle',
+      'scan',
+    ]);
   });
 });

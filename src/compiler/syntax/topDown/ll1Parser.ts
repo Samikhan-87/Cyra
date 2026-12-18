@@ -1,7 +1,7 @@
 import { computeFirstAndFollow, computeFirstOfSequence } from '../firstFollowCalculator';
 import { EOF_SYMBOL, EPSILON, formatProduction, isEpsilonRhs } from '../grammarModel';
 import { validateGrammar } from '../grammarValidator';
-import { cloneTree, findAndReplaceNode, generateParseTreeDot } from '../parseTreeBuilder';
+import { cloneTree, generateParseTreeDot } from '../parseTreeBuilder';
 import type {
   AutomatonData,
   AutomatonState,
@@ -265,7 +265,9 @@ export function runLL1OrPredictiveParser(
     kind: 'non-terminal',
     children: [],
   };
-  let tree: ParseTreeNode = rootNode;
+  const tree: ParseTreeNode = rootNode;
+  const nodeById = new Map<string, ParseTreeNode>([[rootNode.id, rootNode]]);
+  const captureSnapshots = inputTokens.length <= 35;
 
   interface StackItem {
     symbol: string;
@@ -292,7 +294,7 @@ export function runLL1OrPredictiveParser(
     action: `Initialize stack with [$, ${grammar.startSymbol}]`,
     activeStateId: 'START',
     activeEdgeId: 'START->DISPATCH',
-    parseTreeSnapshot: cloneTree(tree),
+    parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
     explanation: `Initialized predictive stack with end-marker '$' and start symbol '${grammar.startSymbol}'.`,
   });
 
@@ -357,12 +359,12 @@ export function runLL1OrPredictiveParser(
         if (top.symbol === lookahead) {
           stack.pop();
           if (top.treeNodeId) {
-            tree = findAndReplaceNode(tree, top.treeNodeId, (n) => ({
-              ...n,
-              lexeme: curTok.lexeme,
-              line: curTok.line,
-              column: curTok.column,
-            }));
+            const targetNode = nodeById.get(top.treeNodeId);
+            if (targetNode) {
+              targetNode.lexeme = curTok.lexeme;
+              targetNode.line = curTok.line;
+              targetNode.column = curTok.column;
+            }
           }
           cursor++;
           steps.push({
@@ -374,7 +376,7 @@ export function runLL1OrPredictiveParser(
             activeStateId: 'MATCH',
             activeEdgeId: 'MATCH->DISPATCH',
             activeTreeNodeId: top.treeNodeId,
-            parseTreeSnapshot: cloneTree(tree),
+            parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
             explanation: `Matched terminal '${top.symbol}' (lexeme '${curTok.lexeme}') and advanced input.`,
           });
         } else {
@@ -402,7 +404,7 @@ export function runLL1OrPredictiveParser(
             currentToken: curTok.lexeme,
             activeStateId: 'ERROR',
             activeEdgeId: 'DISPATCH->ERROR',
-            parseTreeSnapshot: cloneTree(tree),
+            parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
             explanation: detail.explanation,
             isError: true,
           });
@@ -451,7 +453,7 @@ export function runLL1OrPredictiveParser(
           activeStateId: 'ERROR',
           activeEdgeId: 'DISPATCH->ERROR',
           activeTableCell: { row: top.symbol, col: lookahead },
-          parseTreeSnapshot: cloneTree(tree),
+          parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
           explanation: detail.explanation,
           isError: true,
         });
@@ -486,11 +488,14 @@ export function runLL1OrPredictiveParser(
       }
 
       if (top.treeNodeId) {
-        tree = findAndReplaceNode(tree, top.treeNodeId, (n) => ({
-          ...n,
-          productionId: chosen.id,
-          children: childNodes,
-        }));
+        const parentNode = nodeById.get(top.treeNodeId);
+        if (parentNode) {
+          parentNode.productionId = chosen.id;
+          parentNode.children = childNodes;
+        }
+      }
+      for (const ch of childNodes) {
+        nodeById.set(ch.id, ch);
       }
 
       const ntNodeId = `NT_${chosen.lhs.replace(/[^A-Za-z0-9_]/g, '_')}`;
@@ -505,7 +510,7 @@ export function runLL1OrPredictiveParser(
         activeEdgeId: `DISPATCH->${ntNodeId}`,
         activeTableCell: { row: top.symbol, col: lookahead },
         activeTreeNodeId: top.treeNodeId,
-        parseTreeSnapshot: cloneTree(tree),
+        parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
         explanation: `Table M[${top.symbol}, ${lookahead}] selected production (${chosen.id}) ${prodText}.`,
       });
     }

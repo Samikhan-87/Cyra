@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import {
   AlertTriangle,
+  BookMarked,
   BookOpen,
   CheckCircle2,
   GitBranch,
@@ -12,6 +13,8 @@ import {
   Table2,
   Terminal,
 } from 'lucide-react';
+import { Lexer } from '../../compiler/lexer/Lexer';
+import type { Token } from '../../compiler/lexer/Token';
 import { GRAMMAR_PRESETS } from '../../compiler/syntax/grammarPresets';
 import { runSyntaxAnalysis } from '../../compiler/syntax/syntaxEngine';
 import {
@@ -22,6 +25,7 @@ import {
 } from '../../compiler/syntax/types';
 import { registerCyraLanguage } from '../../language/cyra-language';
 import { CYRA_SAMPLES, type SampleProgram } from '../../samples/samples';
+import { ReservedWordsPanel } from '../ReservedWordsPanel';
 import { SampleDropdown } from '../SampleDropdown';
 import { GrammarEditorPanel } from './GrammarEditorPanel';
 import {
@@ -35,6 +39,7 @@ import {
 
 type WorkspaceTab =
   | 'overview'
+  | 'reserved'
   | 'grammar'
   | 'first-follow'
   | 'table'
@@ -46,15 +51,19 @@ type WorkspaceTab =
 interface SyntaxAnalyzerDashboardProps {
   sourceCode: string;
   selectedSampleId: string;
+  tokens?: Token[];
   onChangeSourceCode: (code: string) => void;
   onSelectSample: (sample: SampleProgram) => void;
+  onTabSwitch?: (label: string) => void;
 }
 
 export function SyntaxAnalyzerDashboard({
   sourceCode,
   selectedSampleId,
+  tokens,
   onChangeSourceCode,
   onSelectSample,
+  onTabSwitch,
 }: SyntaxAnalyzerDashboardProps) {
   const [parserId, setParserId] = useState<ParserId>('ll1');
   const [grammar, setGrammar] = useState<Grammar>(() => GRAMMAR_PRESETS[0]);
@@ -122,8 +131,14 @@ export function SyntaxAnalyzerDashboard({
   const activeDesc = PARSER_DESCRIPTORS.find((p) => p.id === parserId)!;
   const activeStep = result.steps[stepIndex];
 
+  const resolvedTokens = useMemo(() => {
+    if (tokens && tokens.length > 0) return tokens;
+    return new Lexer(sourceCode).tokenize().tokens;
+  }, [tokens, sourceCode]);
+
   const tabs: { id: WorkspaceTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: <Sliders className="w-3.5 h-3.5" /> },
+    { id: 'reserved', label: 'Reserved Words', icon: <BookMarked className="w-3.5 h-3.5" /> },
     { id: 'grammar', label: 'Grammar', icon: <BookOpen className="w-3.5 h-3.5" /> },
     { id: 'first-follow', label: 'FIRST / FOLLOW', icon: <Layers className="w-3.5 h-3.5" /> },
     {
@@ -230,35 +245,14 @@ export function SyntaxAnalyzerDashboard({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Select Active Grammar"
-              value={GRAMMAR_PRESETS.some((g) => g.id === grammar.id) ? grammar.id : ''}
-              onChange={(e) => {
-                const found = GRAMMAR_PRESETS.find((g) => g.id === e.target.value);
-                if (found) handleGrammarChange(found);
-              }}
-              className="glass-btn-dark rounded-xl px-3 py-2 text-xs text-zinc-200 cursor-pointer"
-            >
-              <option value="" disabled className="bg-[#111118]">
-                Custom Grammar
-              </option>
-              {GRAMMAR_PRESETS.map((g) => (
-                <option key={g.id} value={g.id} className="bg-[#111118]">
-                  {g.name}
-                </option>
-              ))}
-            </select>
-
-            <SampleDropdown
-              samples={CYRA_SAMPLES}
-              selectedId={selectedSampleId}
-              onSelect={(s) => {
-                onSelectSample(s);
-                executeAnalyze(s.code, grammar, parserId);
-              }}
-            />
-          </div>
+          <SampleDropdown
+            samples={CYRA_SAMPLES}
+            selectedId={selectedSampleId}
+            onSelect={(s) => {
+              onSelectSample(s);
+              executeAnalyze(s.code, grammar, parserId);
+            }}
+          />
         </div>
 
         <div className="rounded-xl overflow-hidden border border-white/[0.08] bg-[#0A0B10]">
@@ -333,7 +327,12 @@ export function SyntaxAnalyzerDashboard({
             <button
               key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id)}
+              onClick={() => {
+                if (t.id !== activeTab) {
+                  setActiveTab(t.id);
+                  onTabSwitch?.(`SYNTAX · ${t.label.toUpperCase()}`);
+                }
+              }}
               className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium shrink-0 transition-all cursor-pointer ${
                 active ? 'glass-btn-purple text-white' : 'glass-btn-dark text-zinc-300'
               }`}
@@ -400,8 +399,13 @@ export function SyntaxAnalyzerDashboard({
           {/* Quick Side-by-Side Preview: State Diagram + Parse Tree */}
           <ParserDiagramPanel result={result} grammar={grammar} activeStep={activeStep} />
           <ParseTreePanel result={result} activeStep={activeStep} />
+
+          {/* CYRA Reserved Words, Operator & Condition Types (Visible by Default) */}
+          <ReservedWordsPanel tokens={resolvedTokens} compactTitle />
         </div>
       )}
+
+      {activeTab === 'reserved' && <ReservedWordsPanel tokens={resolvedTokens} />}
 
       {activeTab === 'grammar' && (
         <GrammarEditorPanel grammar={grammar} onChangeGrammar={handleGrammarChange} />

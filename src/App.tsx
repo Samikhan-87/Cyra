@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
-import { instance } from '@viz-js/viz';
+import { getVizInstance } from './utils/vizInstance';
 import {
+  AlertTriangle,
   ArrowLeft,
+  BookMarked,
   Check,
   ChevronLeft,
   ChevronRight,
+  CircleDot,
   Cpu,
   Download,
   GitBranch,
@@ -13,6 +16,7 @@ import {
   Layers,
   Maximize2,
   Minus,
+  Network,
   Play,
   Plus,
   ScanText,
@@ -22,9 +26,12 @@ import {
 } from 'lucide-react';
 import {
   CYRA_DFA_TRANSITIONS,
-  LEXICAL_DFA_VIEWS,
+  buildProgramDFAViews,
+  buildProgramTokenDFA,
+  extractStateLexemes,
   generateDFADot,
-  type DFAScopeId,
+  generateProgramDFADot,
+  type LexicalDFAViewId,
 } from './compiler/lexer/DFA';
 import {
   CyraCompiler,
@@ -33,10 +40,13 @@ import {
 } from './compiler/pipeline/Compiler';
 import { registerCyraLanguage } from './language/cyra-language';
 import { CYRA_SAMPLES, type SampleProgram } from './samples/samples';
+import { CyraPreloader } from './components/CyraPreloader';
+import { GlassDropdown, type GlassDropdownOption } from './components/GlassDropdown';
+import { ReservedWordsPanel } from './components/ReservedWordsPanel';
 import { SampleDropdown } from './components/SampleDropdown';
 import { SyntaxAnalyzerDashboard } from './components/SyntaxAnalyzer/SyntaxAnalyzerDashboard';
 
-type SidebarPhase = CompilerPhaseId | 'symbols';
+type SidebarPhase = CompilerPhaseId | 'symbols' | 'reserved';
 
 interface PhaseMeta {
   id: SidebarPhase;
@@ -45,7 +55,7 @@ interface PhaseMeta {
   titlePrimary: string;
   titleSecondary: string;
   subtitle: string;
-  group: 'Front-End' | 'Analysis' | 'Back-End';
+  group: 'Front-End' | 'Analysis' | 'Back-End' | 'Reference';
   icon: React.ReactNode;
   comingSoon?: boolean;
 }
@@ -128,17 +138,63 @@ const SIDEBAR_PHASES: PhaseMeta[] = [
     icon: <Cpu className="w-[18px] h-[18px]" />,
     comingSoon: true,
   },
+  {
+    id: 'reserved',
+    num: 'SPEC',
+    label: 'Reserved Words',
+    titlePrimary: 'Reserved',
+    titleSecondary: 'Words & Spec',
+    subtitle: '10 Keywords · 17 Cyber Operators & Condition Types · Booleans & Built-ins',
+    group: 'Reference',
+    icon: <BookMarked className="w-[18px] h-[18px]" />,
+    comingSoon: false,
+  },
 ];
 
-const NAV_GROUPS: ('Front-End' | 'Analysis' | 'Back-End')[] = ['Front-End', 'Analysis', 'Back-End'];
+const NAV_GROUPS: ('Front-End' | 'Analysis' | 'Back-End' | 'Reference')[] = [
+  'Front-End',
+  'Analysis',
+  'Back-End',
+  'Reference',
+];
 
 export function App() {
   const defaultSample = CYRA_SAMPLES.find((s) => s.id === 'arithmetic') ?? CYRA_SAMPLES[0];
   const [selectedSampleId, setSelectedSampleId] = useState<string>(defaultSample.id);
   const [sourceCode, setSourceCode] = useState<string>(defaultSample.code);
   const [activePhase, setActivePhase] = useState<SidebarPhase>('lexical');
-  const [compilation, setCompilation] = useState<CompilationResult | null>(null);
-  const [dfaMode, setDfaMode] = useState<DFAScopeId>('execution');
+  const [preloader, setPreloader] = useState<{
+    key: number;
+    label: string;
+    durationMs: number;
+  }>({
+    key: 0,
+    label: 'COMPILER STUDIO',
+    durationMs: 1150,
+  });
+
+  const triggerTabPreloader = useCallback((label: string, durationMs = 680) => {
+    setPreloader((prev) => ({
+      key: prev.key + 1,
+      label,
+      durationMs,
+    }));
+  }, []);
+
+  const handleSelectPhase = useCallback(
+    (phaseId: SidebarPhase) => {
+      if (phaseId === activePhase) return;
+      const meta = SIDEBAR_PHASES.find((p) => p.id === phaseId);
+      setActivePhase(phaseId);
+      triggerTabPreloader((meta?.label ?? 'COMPILER STUDIO').toUpperCase(), 680);
+    },
+    [activePhase, triggerTabPreloader]
+  );
+  const [compilation, setCompilation] = useState<CompilationResult | null>(() =>
+    CyraCompiler.compile(defaultSample.code, true)
+  );
+  const lastCompiledCodeRef = useRef<string>(defaultSample.code);
+  const [dfaMode, setDfaMode] = useState<LexicalDFAViewId>('execution');
   const [dfaSvg, setDfaSvg] = useState<string>('');
   const [dfaZoom, setDfaZoom] = useState<number>(1);
   const [dfaPan, setDfaPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -165,6 +221,7 @@ export function App() {
   };
 
   const runAnalysis = useCallback((codeToRun: string) => {
+    lastCompiledCodeRef.current = codeToRun;
     const res = CyraCompiler.compile(codeToRun, true);
     setCompilation(res);
   }, []);
@@ -172,25 +229,103 @@ export function App() {
   const handleSelectSample = (sample: SampleProgram) => {
     setSelectedSampleId(sample.id);
     setSourceCode(sample.code);
-    setCompilation(null);
-    setDfaSvg('');
+    lastCompiledCodeRef.current = sample.code;
+    setCompilation(CyraCompiler.compile(sample.code, true));
+    setDfaMode('execution');
   };
 
   const handleClear = () => {
+    lastCompiledCodeRef.current = '';
     setSourceCode('');
     setCompilation(null);
     setDfaSvg('');
   };
 
+  useEffect(() => {
+    if (sourceCode === lastCompiledCodeRef.current) return;
+    if (sourceCode.trim() === '') {
+      lastCompiledCodeRef.current = sourceCode;
+      setCompilation(null);
+      setDfaSvg('');
+      return;
+    }
+    const timer = setTimeout(() => {
+      lastCompiledCodeRef.current = sourceCode;
+      setCompilation(CyraCompiler.compile(sourceCode, true));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [sourceCode]);
+
+  const lexer = compilation?.lexer ?? null;
+  const summary = lexer?.summary;
+
+  const stateLexemes = useMemo(() => extractStateLexemes(lexer), [lexer]);
+  const programDFA = useMemo(() => buildProgramTokenDFA(lexer), [lexer]);
+  const dfaViews = useMemo(() => buildProgramDFAViews(lexer), [lexer]);
+
+  useEffect(() => {
+    if (dfaViews.length > 0 && !dfaViews.some((v) => v.id === dfaMode)) {
+      setDfaMode('execution');
+    }
+  }, [dfaViews, dfaMode]);
+
+  const dfaDropdownOptions: GlassDropdownOption<LexicalDFAViewId>[] = useMemo(
+    () =>
+      dfaViews.map((view) => {
+        const isErr = view.badge === 'Error';
+        const isExec = view.id === 'execution';
+        const isComplete = view.id === 'complete';
+        return {
+          value: view.id,
+          label: view.label,
+          subtitle: view.subtitle,
+          badge: view.badge,
+          accent: isErr
+            ? 'red'
+            : isExec || view.badge === 'INTEGER' || view.badge === 'DECIMAL' || view.badge === 'BOOLEAN'
+              ? 'emerald'
+              : view.badge === 'KEYWORD' || view.badge === 'DATA_TYPE' || isComplete
+                ? 'purple'
+                : 'default',
+          icon: isErr ? (
+            <AlertTriangle className="w-4 h-4 text-red-400" />
+          ) : isExec ? (
+            <GitBranch className="w-4 h-4 text-emerald-300" />
+          ) : isComplete ? (
+            <Network className="w-4 h-4 text-[#C4BBFF]" />
+          ) : (
+            <CircleDot className="w-4 h-4 text-sky-300" />
+          ),
+        };
+      }),
+    [dfaViews]
+  );
+
+  const activeDfaView = useMemo(
+    () => dfaViews.find((v) => v.id === dfaMode) ?? dfaViews[0],
+    [dfaViews, dfaMode]
+  );
+
+  const activeChainEdgeSet = useMemo(() => {
+    if (!dfaMode.startsWith('token:')) return null;
+    const idx = Number(dfaMode.slice('token:'.length));
+    const chain = programDFA.chains[idx];
+    return chain ? new Set(chain.edgeIds) : null;
+  }, [dfaMode, programDFA]);
+
   const dotSource = useMemo(() => {
-    if (!compilation && dfaMode === 'execution') return '';
-    return generateDFADot({
-      mode: dfaMode,
-      traversedStates: compilation?.lexer.traversedStates ?? new Set(['q0']),
-      traversedEdges: compilation?.lexer.traversedEdges ?? new Set(),
-      errorStates: compilation?.lexer.errorStates ?? new Set(),
-    });
-  }, [compilation, dfaMode]);
+    if (!compilation && dfaMode !== 'complete') return '';
+    if (dfaMode === 'complete') {
+      return generateDFADot({
+        mode: 'complete',
+        traversedStates: compilation?.lexer.traversedStates ?? new Set(['q0']),
+        traversedEdges: compilation?.lexer.traversedEdges ?? new Set(),
+        errorStates: compilation?.lexer.errorStates ?? new Set(),
+        stateLexemes,
+      });
+    }
+    return generateProgramDFADot(programDFA, dfaMode);
+  }, [compilation, dfaMode, stateLexemes, programDFA]);
 
   useEffect(() => {
     if (!dotSource) {
@@ -198,7 +333,7 @@ export function App() {
       return;
     }
     let cancelled = false;
-    instance()
+    getVizInstance()
       .then((viz) => {
         if (cancelled) return;
         setDfaSvg(viz.renderString(dotSource, { format: 'svg' }));
@@ -240,11 +375,14 @@ export function App() {
   };
 
   const activePhaseMeta = SIDEBAR_PHASES.find((p) => p.id === activePhase)!;
-  const lexer = compilation?.lexer ?? null;
-  const summary = lexer?.summary;
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row text-[#E4E4EC]">
+      <CyraPreloader
+        triggerKey={preloader.key}
+        phaseLabel={preloader.label}
+        durationMs={preloader.durationMs}
+      />
       {/* Left Frosted Purple-Obsidian Sidebar */}
       <aside className="glass-sidebar w-full lg:w-72 shrink-0 lg:min-h-screen lg:sticky lg:top-0 lg:self-start flex flex-col justify-between px-4 py-6">
         <div>
@@ -289,7 +427,7 @@ export function App() {
                     return (
                       <button
                         key={phase.id}
-                        onClick={() => setActivePhase(phase.id)}
+                        onClick={() => handleSelectPhase(phase.id)}
                         className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-[14px] transition-all cursor-pointer ${
                           isActive
                             ? 'glass-nav-active text-white font-medium'
@@ -486,6 +624,11 @@ export function App() {
                   value={summary?.reservedWords ?? 0}
                   accentBar="bg-[#8B7CFF]"
                   badge="RESERVED"
+                  onClick={() => {
+                    document
+                      .getElementById('lexical-reserved-words')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                 />
                 <MetricBox
                   label="Identifiers"
@@ -552,6 +695,9 @@ export function App() {
                 </div>
               </section>
 
+              {/* Reserved Words, Operators & Condition Types (Visible by Default + Scroll Target) */}
+              <ReservedWordsPanel id="lexical-reserved-words" tokens={lexer?.tokens ?? []} />
+
               {/* DFA State Transition Diagram Card */}
               <section className="glass-card rounded-2xl p-5 space-y-3.5">
                 <div className="flex items-start justify-between gap-3">
@@ -590,37 +736,36 @@ export function App() {
                       type="button"
                       title="Previous DFA State View"
                       onClick={() => {
-                        const idx = LEXICAL_DFA_VIEWS.findIndex((v) => v.id === dfaMode);
-                        const prev = (idx - 1 + LEXICAL_DFA_VIEWS.length) % LEXICAL_DFA_VIEWS.length;
-                        setDfaMode(LEXICAL_DFA_VIEWS[prev].id);
+                        if (dfaViews.length === 0) return;
+                        const idx = dfaViews.findIndex((v) => v.id === dfaMode);
+                        const safeIdx = idx >= 0 ? idx : 0;
+                        const prev = (safeIdx - 1 + dfaViews.length) % dfaViews.length;
+                        setDfaMode(dfaViews[prev].id);
                       }}
-                      className="glass-btn-dark p-2 rounded-xl text-zinc-200 cursor-pointer"
+                      className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
 
-                    <select
-                      aria-label="Select DFA State View"
+                    <GlassDropdown
+                      ariaLabel="Select DFA State View"
+                      options={dfaDropdownOptions}
                       value={dfaMode}
-                      onChange={(e) => setDfaMode(e.target.value as DFAScopeId)}
-                      className="glass-dropdown-trigger rounded-xl px-3.5 py-2 text-[13px] text-white focus:outline-none cursor-pointer max-w-[290px]"
-                    >
-                      {LEXICAL_DFA_VIEWS.map((view) => (
-                        <option key={view.id} value={view.id} className="bg-[#111118] text-zinc-200">
-                          {view.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setDfaMode(val)}
+                      menuWidthClass="w-80 sm:w-96"
+                    />
 
                     <button
                       type="button"
                       title="Next DFA State View"
                       onClick={() => {
-                        const idx = LEXICAL_DFA_VIEWS.findIndex((v) => v.id === dfaMode);
-                        const next = (idx + 1) % LEXICAL_DFA_VIEWS.length;
-                        setDfaMode(LEXICAL_DFA_VIEWS[next].id);
+                        if (dfaViews.length === 0) return;
+                        const idx = dfaViews.findIndex((v) => v.id === dfaMode);
+                        const safeIdx = idx >= 0 ? idx : 0;
+                        const next = (safeIdx + 1) % dfaViews.length;
+                        setDfaMode(dfaViews[next].id);
                       }}
-                      className="glass-btn-dark p-2 rounded-xl text-zinc-200 cursor-pointer"
+                      className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -685,9 +830,9 @@ export function App() {
                     </div>
                   )}
 
-                  {!lexer && dfaMode === 'execution' ? (
+                  {!lexer && dfaMode !== 'complete' ? (
                     <p className="text-[13px] text-[#7D7F94]">
-                      Tokenize your CYRA program to generate the DFA diagram (or pick a state view above).
+                      Tokenize your CYRA program to generate its character-level DFA diagram.
                     </p>
                   ) : dfaSvg ? (
                     <div
@@ -714,7 +859,7 @@ export function App() {
                           : 'glass-btn-dark text-zinc-300'
                       }`}
                     >
-                      Program Path
+                      Program DFA
                     </button>
                     <button
                       onClick={() => setDfaMode('complete')}
@@ -724,7 +869,7 @@ export function App() {
                           : 'glass-btn-dark text-zinc-300'
                       }`}
                     >
-                      Complete Full DFA
+                      Complete Language DFA
                     </button>
                   </div>
 
@@ -741,16 +886,27 @@ export function App() {
 
                 <p className="text-[13px] text-[#7D7F94]">
                   <span className="text-[#C4BBFF] font-medium">
-                    {LEXICAL_DFA_VIEWS.find((v) => v.id === dfaMode)?.label}:
+                    {activeDfaView?.label ?? 'DFA View'}:
                   </span>{' '}
-                  {LEXICAL_DFA_VIEWS.find((v) => v.id === dfaMode)?.description}{' '}
+                  {activeDfaView?.description}{' '}
                   {lexer && `Traversed states: ${Array.from(lexer.traversedStates).join(' → ')}.`}
                 </p>
               </section>
 
               {/* DFA Transition Table Card */}
               <section className="glass-card rounded-2xl p-5">
-                <h3 className="text-base font-semibold text-white mb-3">DFA Transition Table</h3>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-base font-semibold text-white">
+                    {dfaMode === 'complete'
+                      ? 'Master Language DFA Transition Table'
+                      : 'Program DFA Transition Table'}
+                  </h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-400">
+                    {dfaMode === 'complete'
+                      ? `${CYRA_DFA_TRANSITIONS.length} rules`
+                      : `${programDFA.transitions.length} transitions`}
+                  </span>
+                </div>
                 <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
                   <table className="w-full text-left border-collapse text-[13px]">
                     <thead className="sticky top-0 bg-[#101119] border-b border-white/[0.08] text-[#8E90A2]">
@@ -762,20 +918,53 @@ export function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.06] font-mono">
-                      {CYRA_DFA_TRANSITIONS.map((rule) => {
-                        const hit = lexer?.traversedEdges.has(rule.id);
-                        return (
-                          <tr
-                            key={rule.id}
-                            className={hit ? 'bg-[#8B7CFF]/10 text-zinc-100' : 'text-zinc-400'}
-                          >
-                            <td className="py-2.5 px-3">{rule.from}</td>
-                            <td className="py-2.5 px-3">{rule.label}</td>
-                            <td className="py-2.5 px-3">{rule.to}</td>
-                            <td className="py-2.5 px-3 font-sans">{rule.action}</td>
-                          </tr>
-                        );
-                      })}
+                      {dfaMode === 'complete' ? (
+                        CYRA_DFA_TRANSITIONS.map((rule) => {
+                          const hit = lexer?.traversedEdges.has(rule.id);
+                          return (
+                            <tr
+                              key={rule.id}
+                              className={hit ? 'bg-[#8B7CFF]/10 text-zinc-100' : 'text-zinc-400'}
+                            >
+                              <td className="py-2.5 px-3">{rule.from}</td>
+                              <td className="py-2.5 px-3">{rule.label}</td>
+                              <td className="py-2.5 px-3">{rule.to}</td>
+                              <td className="py-2.5 px-3 font-sans">{rule.action}</td>
+                            </tr>
+                          );
+                        })
+                      ) : programDFA.transitions.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-4 px-3 text-zinc-500 font-sans">
+                            Tokenize CYRA code to generate dynamic transition rows.
+                          </td>
+                        </tr>
+                      ) : (
+                        programDFA.transitions.map((rule) => {
+                          const hit = activeChainEdgeSet
+                            ? activeChainEdgeSet.has(rule.id)
+                            : true;
+                          return (
+                            <tr
+                              key={rule.id}
+                              className={
+                                rule.isError
+                                  ? hit
+                                    ? 'bg-red-500/12 text-red-200'
+                                    : 'text-red-300/60'
+                                  : hit
+                                    ? 'bg-[#8B7CFF]/10 text-zinc-100'
+                                    : 'text-zinc-500'
+                              }
+                            >
+                              <td className="py-2.5 px-3">{rule.from}</td>
+                              <td className="py-2.5 px-3 text-sky-300">{rule.label}</td>
+                              <td className="py-2.5 px-3">{rule.to}</td>
+                              <td className="py-2.5 px-3 font-sans">{rule.action}</td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -867,9 +1056,13 @@ export function App() {
             <SyntaxAnalyzerDashboard
               sourceCode={sourceCode}
               selectedSampleId={selectedSampleId}
+              tokens={lexer?.tokens ?? []}
               onChangeSourceCode={(val) => setSourceCode(val)}
               onSelectSample={handleSelectSample}
+              onTabSwitch={(label) => triggerTabPreloader(label, 480)}
             />
+          ) : activePhase === 'reserved' ? (
+            <ReservedWordsPanel tokens={lexer?.tokens ?? []} />
           ) : (
             <section className="glass-card rounded-2xl p-10 text-center flex flex-col items-center justify-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-[#8B7CFF]/15 border border-[#A79BFF]/30 flex items-center justify-center text-[#D8D2FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
@@ -891,7 +1084,7 @@ export function App() {
               </p>
 
               <button
-                onClick={() => setActivePhase('lexical')}
+                onClick={() => handleSelectPhase('lexical')}
                 className="glass-btn-purple flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-[13.5px] font-medium cursor-pointer mt-2"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -938,21 +1131,43 @@ function MetricBox({
   value,
   accentBar,
   badge,
+  onClick,
 }: {
   label: string;
   value: number;
   accentBar: string;
   badge: string;
+  onClick?: () => void;
 }) {
   return (
-    <div className="glass-card rounded-2xl p-4 relative overflow-hidden">
+    <div
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      title={onClick ? 'Click to view CYRA Reserved Words & Language Reference' : undefined}
+      className={`glass-card rounded-2xl p-4 relative overflow-hidden ${
+        onClick
+          ? 'cursor-pointer hover:border-[#A79BFF]/45 hover:bg-[#8B7CFF]/[0.06] transition-all'
+          : ''
+      }`}
+    >
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <span className={`w-1 h-4 rounded-full ${accentBar}`} />
           <span className="text-[13px] text-[#8E90A2]">{label}</span>
         </div>
         <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[#8E90A2]">
-          {badge}
+          {onClick ? `${badge} · VIEW` : badge}
         </span>
       </div>
       <div className="text-3xl font-semibold text-white font-mono pl-3">{value}</div>

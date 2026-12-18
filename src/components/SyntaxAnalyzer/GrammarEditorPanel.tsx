@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   Download,
+  Flag,
   Pencil,
   Plus,
   RotateCcw,
@@ -10,6 +12,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { GlassDropdown, type GlassDropdownOption } from '../GlassDropdown';
 import {
   createGrammar,
   formatGrammarText,
@@ -163,28 +166,31 @@ export function GrammarEditorPanel({ grammar, onChangeGrammar }: GrammarEditorPa
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Load Grammar Preset"
+            <GlassDropdown
+              ariaLabel="Load Grammar Preset"
+              placeholder="Load Sample Grammar..."
+              options={GRAMMAR_PRESETS.map(
+                (p): GlassDropdownOption => ({
+                  value: p.id,
+                  label: p.name,
+                  subtitle: `${p.productions.length} rules · start: ${p.startSymbol}`,
+                  badge: p.id === 'cyra-default' ? 'CYRA' : 'Preset',
+                  accent: p.id === 'cyra-default' ? 'purple' : 'default',
+                  icon: <BookOpen className="w-4 h-4" />,
+                })
+              )}
               value={GRAMMAR_PRESETS.some((p) => p.id === grammar.id) ? grammar.id : ''}
-              onChange={(e) => {
-                const found = GRAMMAR_PRESETS.find((p) => p.id === e.target.value);
+              onChange={(val) => {
+                const found = GRAMMAR_PRESETS.find((p) => p.id === val);
                 if (found) {
                   setTransformLogs([]);
                   onChangeGrammar(found);
                   setRawText(formatGrammarText(found));
                 }
               }}
-              className="glass-btn-dark rounded-xl px-3 py-2 text-xs text-zinc-200 focus:outline-none cursor-pointer"
-            >
-              <option value="" disabled className="bg-[#111118]">
-                Load Sample Grammar...
-              </option>
-              {GRAMMAR_PRESETS.map((p) => (
-                <option key={p.id} value={p.id} className="bg-[#111118]">
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              icon={<BookOpen className="w-4 h-4" />}
+              menuWidthClass="w-80 sm:w-96"
+            />
 
             <button
               type="button"
@@ -220,22 +226,26 @@ export function GrammarEditorPanel({ grammar, onChangeGrammar }: GrammarEditorPa
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
           <div className="flex items-center gap-2 text-xs">
             <span className="text-[#8E90A2]">Start Symbol:</span>
-            <select
+            <GlassDropdown
+              ariaLabel="Start Symbol"
+              compact
+              align="left"
+              menuWidthClass="w-60"
+              icon={<Flag className="w-3.5 h-3.5 text-[#C4BBFF]" />}
+              options={grammar.nonTerminals.map((nt) => ({
+                value: nt,
+                label: nt,
+                badge: nt === grammar.startSymbol ? 'Start' : undefined,
+                accent: nt === grammar.startSymbol ? 'purple' : 'default',
+              }))}
               value={grammar.startSymbol}
-              onChange={(e) =>
+              onChange={(val) =>
                 commitProductions(
-                  e.target.value,
+                  val,
                   grammar.productions.map((p) => ({ lhs: p.lhs, rhs: [...p.rhs] }))
                 )
               }
-              className="bg-[#0A0B10] border border-white/10 rounded-lg px-2.5 py-1 font-mono text-[#D8D2FF]"
-            >
-              {grammar.nonTerminals.map((nt) => (
-                <option key={nt} value={nt}>
-                  {nt}
-                </option>
-              ))}
-            </select>
+            />
             <span className="text-[#6C6E82] font-mono ml-2">
               {grammar.nonTerminals.length} non-terminals · {grammar.terminals.length} terminals ·{' '}
               {grammar.productions.length} productions

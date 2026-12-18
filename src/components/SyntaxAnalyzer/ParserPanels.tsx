@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -7,14 +7,18 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  CircleDot,
+  Gauge,
+  Network,
   Pause,
   Play,
   RotateCcw,
 } from 'lucide-react';
+import { GlassDropdown, type GlassDropdownOption } from '../GlassDropdown';
 import { buildCLR1Automaton, buildLALR1Automaton, buildLR0Automaton, generateLRAutomatonDot } from '../../compiler/syntax/bottomUp/lrAutomaton';
 import { buildOperatorPrecedenceAutomata } from '../../compiler/syntax/bottomUp/operatorPrecedenceParser';
 import { augmentGrammar, isEpsilonRhs } from '../../compiler/syntax/grammarModel';
-import { generateParseTreeDot } from '../../compiler/syntax/parseTreeBuilder';
+import { countParseTreeNodes, generateParseTreeDot } from '../../compiler/syntax/parseTreeBuilder';
 import { buildLL1Automaton } from '../../compiler/syntax/topDown/ll1Parser';
 import { buildPredictiveAutomaton } from '../../compiler/syntax/topDown/predictiveParser';
 import { buildRecursiveDescentAutomaton } from '../../compiler/syntax/topDown/recursiveDescentParser';
@@ -131,6 +135,24 @@ export function ParsingTablePanel({
   const augProds =
     parsingTable.kind === 'lr' ? augmentGrammar(grammar).productions : grammar.productions;
 
+  const ROWS_PER_PAGE = 40;
+  const totalRows = parsingTable.rowHeaders.length;
+  const totalPages = Math.max(1, Math.ceil(totalRows / ROWS_PER_PAGE));
+  const tableKey = `${result.parserId}:${totalRows}`;
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({
+    key: tableKey,
+    page: 0,
+  });
+  const currentPage =
+    pageState.key === tableKey ? Math.min(pageState.page, totalPages - 1) : 0;
+  const pagedRowHeaders =
+    totalRows > ROWS_PER_PAGE
+      ? parsingTable.rowHeaders.slice(
+          currentPage * ROWS_PER_PAGE,
+          (currentPage + 1) * ROWS_PER_PAGE
+        )
+      : parsingTable.rowHeaders;
+
   return (
     <div className="space-y-4">
       {parsingTable.conflicts.length > 0 && (
@@ -159,9 +181,36 @@ export function ParsingTablePanel({
                 ? 'Operator Precedence Relation Table (⋖, ≐, ⋗)'
                 : `${result.parserName} ACTION / GOTO Table`}
           </h3>
-          <span className="text-xs font-mono text-[#8E90A2]">
-            {parsingTable.rowHeaders.length} rows × {allCols.length} cols
-          </span>
+          <div className="flex items-center gap-2">
+            {totalRows > ROWS_PER_PAGE && (
+              <div className="flex items-center gap-1.5 text-xs font-mono">
+                <button
+                  type="button"
+                  disabled={currentPage === 0}
+                  onClick={() => setPageState({ key: tableKey, page: Math.max(0, currentPage - 1) })}
+                  className="glass-btn-dark px-2 py-1 rounded-lg text-zinc-200 disabled:opacity-40 cursor-pointer"
+                >
+                  Prev
+                </button>
+                <span className="text-[#9A9BB0] px-1">
+                  Page {currentPage + 1}/{totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages - 1}
+                  onClick={() =>
+                    setPageState({ key: tableKey, page: Math.min(totalPages - 1, currentPage + 1) })
+                  }
+                  className="glass-btn-dark px-2 py-1 rounded-lg text-zinc-200 disabled:opacity-40 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+            <span className="text-xs font-mono text-[#8E90A2]">
+              {totalRows} rows × {allCols.length} cols
+            </span>
+          </div>
         </div>
 
         <div className="overflow-x-auto max-h-[460px] overflow-y-auto border border-white/[0.07] rounded-xl">
@@ -203,7 +252,7 @@ export function ParsingTablePanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
-              {parsingTable.rowHeaders.map((row) => (
+              {pagedRowHeaders.map((row) => (
                 <tr key={row} className="hover:bg-white/[0.02]">
                   <td className="py-2 px-3 sticky left-0 bg-[#0D0E16] border-r border-white/[0.08] font-semibold text-white whitespace-nowrap">
                     {row}
@@ -281,7 +330,6 @@ export function ParserDiagramPanel({
   grammar: Grammar;
   activeStep?: ParseStep;
 }) {
-  const [selectedStateId, setSelectedStateId] = useState<string | null>(null);
   const [opGraphMode, setOpGraphMode] = useState<'relations' | 'state-machine'>('state-machine');
 
   const isLR =
@@ -291,16 +339,27 @@ export function ParserDiagramPanel({
     result.parserId === 'lalr1';
 
   const lrStates = result.automaton.states;
-  const [focusState, setFocusState] = useState<string>('ALL');
+  const selectionKey = `${result.parserId}:${lrStates.length}`;
+  const defaultFocus = isLR && lrStates.length > 15 ? (lrStates[0]?.id ?? 'ALL') : 'ALL';
 
-  useEffect(() => {
-    setSelectedStateId(null);
-    if (isLR && lrStates.length > 15) {
-      setFocusState(lrStates[0]?.id ?? 'ALL');
-    } else {
-      setFocusState('ALL');
-    }
-  }, [result.parserId, lrStates.length, isLR]);
+  const [focusSelection, setFocusSelection] = useState<{ key: string; state: string }>({
+    key: selectionKey,
+    state: defaultFocus,
+  });
+  const [selectedStateBox, setSelectedStateBox] = useState<{ key: string; id: string | null }>({
+    key: selectionKey,
+    id: null,
+  });
+
+  const focusState =
+    focusSelection.key === selectionKey ? focusSelection.state : defaultFocus;
+  const selectedStateId =
+    selectedStateBox.key === selectionKey ? selectedStateBox.id : null;
+
+  const setFocusState = (next: string) =>
+    setFocusSelection({ key: selectionKey, state: next });
+  const setSelectedStateId = (id: string | null) =>
+    setSelectedStateBox({ key: selectionKey, id });
 
   const activeDot = useMemo(() => {
     const activeState = activeStep?.activeStateId;
@@ -390,30 +449,52 @@ export function ParserDiagramPanel({
                   setFocusState(prev);
                   setSelectedStateId(prev === 'ALL' ? null : prev);
                 }}
-                className="glass-btn-dark p-2 rounded-xl text-zinc-200 cursor-pointer"
+                className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
-              <select
-                aria-label="Inspect Automaton State"
+              <GlassDropdown
+                ariaLabel="Inspect Automaton State"
+                menuWidthClass="w-80 sm:w-96"
+                options={[
+                  ...lrStates.map(
+                    (st, idx): GlassDropdownOption => ({
+                      value: st.id,
+                      label: `State ${idx + 1} · ${st.id}`,
+                      subtitle: `${st.items.length} LR item(s)${st.mergedFrom && st.mergedFrom.length > 1 ? ` · merged: ${st.mergedFrom.join(', ')}` : ''}`,
+                      badge: st.isStart
+                        ? 'Start'
+                        : st.isAccept
+                          ? 'Accept'
+                          : st.mergedFrom && st.mergedFrom.length > 1
+                            ? 'Merged'
+                            : `${st.items.length} items`,
+                      accent: st.isStart
+                        ? 'purple'
+                        : st.isAccept
+                          ? 'emerald'
+                          : st.mergedFrom && st.mergedFrom.length > 1
+                            ? 'amber'
+                            : 'default',
+                      icon: <CircleDot className="w-4 h-4 text-sky-300" />,
+                    })
+                  ),
+                  {
+                    value: 'ALL',
+                    label: `Complete Full Automaton (All ${lrStates.length} States)`,
+                    subtitle: `${result.automaton.transitions.length} transitions · full canonical DFA`,
+                    badge: 'Full DFA',
+                    accent: 'purple',
+                    icon: <Network className="w-4 h-4 text-[#C4BBFF]" />,
+                  },
+                ]}
                 value={focusState}
-                onChange={(e) => {
-                  const val = e.target.value;
+                onChange={(val) => {
                   setFocusState(val);
                   setSelectedStateId(val === 'ALL' ? null : val);
                 }}
-                className="glass-dropdown-trigger rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none cursor-pointer max-w-[260px]"
-              >
-                {lrStates.map((st) => (
-                  <option key={st.id} value={st.id} className="bg-[#111118] text-zinc-200">
-                    State {st.id} {st.isStart ? '(Start)' : st.isAccept ? '(Accept)' : `(${st.items.length} items)`}
-                  </option>
-                ))}
-                <option value="ALL" className="bg-[#111118] text-[#C4BBFF] font-semibold">
-                  Complete Full Automaton (All {lrStates.length} States)
-                </option>
-              </select>
+              />
 
               <button
                 type="button"
@@ -425,7 +506,7 @@ export function ParserDiagramPanel({
                   setFocusState(next);
                   setSelectedStateId(next === 'ALL' ? null : next);
                 }}
-                className="glass-btn-dark p-2 rounded-xl text-zinc-200 cursor-pointer"
+                className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -638,16 +719,19 @@ export function StackSimulationPanel({
               <RotateCcw className="w-4 h-4" />
             </button>
 
-            <select
-              aria-label="Playback Speed"
-              value={speedMs}
-              onChange={(e) => onSpeedChange(Number(e.target.value))}
-              className="glass-btn-dark rounded-xl px-2.5 py-2 text-xs font-mono text-zinc-200 cursor-pointer"
-            >
-              <option value={1100} className="bg-[#111118]">0.5x</option>
-              <option value={650} className="bg-[#111118]">1.0x</option>
-              <option value={300} className="bg-[#111118]">2.0x</option>
-            </select>
+            <GlassDropdown
+              ariaLabel="Playback Speed"
+              compact
+              menuWidthClass="w-48"
+              icon={<Gauge className="w-3.5 h-3.5 text-[#C4BBFF]" />}
+              options={[
+                { value: '1100', label: '0.5x', badge: 'Slow' },
+                { value: '650', label: '1.0x', badge: 'Normal', accent: 'purple' },
+                { value: '300', label: '2.0x', badge: 'Fast' },
+              ]}
+              value={String(speedMs)}
+              onChange={(val) => onSpeedChange(Number(val))}
+            />
           </div>
         </div>
 
@@ -827,9 +911,19 @@ export function ParseTreePanel({
   activeStep?: ParseStep;
 }) {
   const tree = activeStep?.parseTreeSnapshot ?? result.parseTree;
+  const totalNodes = useMemo(() => countParseTreeNodes(tree), [tree]);
+  const [treeModeOverride, setTreeModeOverride] = useState<'auto' | 'compact' | 'full'>('auto');
+
+  const effectiveCompact =
+    treeModeOverride === 'auto' ? totalNodes > 90 : treeModeOverride === 'compact';
+
   const dot = useMemo(
-    () => generateParseTreeDot(tree, activeStep?.activeTreeNodeId),
-    [tree, activeStep?.activeTreeNodeId]
+    () =>
+      generateParseTreeDot(tree, activeStep?.activeTreeNodeId, {
+        compact: effectiveCompact,
+        maxNodes: 160,
+      }),
+    [tree, activeStep?.activeTreeNodeId, effectiveCompact]
   );
 
   return (
@@ -843,6 +937,21 @@ export function ParseTreePanel({
             <p className="text-[13px] text-[#8E90A2]">
               Updates dynamically with simulation steps. Terminals are blue ellipses; non-terminals are purple boxes.
             </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {totalNodes > 0 && (
+              <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-400">
+                {totalNodes} nodes · {effectiveCompact ? 'Compact' : 'Full'}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setTreeModeOverride(effectiveCompact ? 'full' : 'compact')}
+              className="glass-btn-dark px-3 py-1.5 rounded-xl text-xs text-zinc-200 cursor-pointer"
+            >
+              {effectiveCompact ? 'Show Full Tree' : 'Show Compact Tree'}
+            </button>
           </div>
         </div>
 
