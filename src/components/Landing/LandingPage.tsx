@@ -683,7 +683,7 @@ scan (define num i = 1; i atmost 3; i bump) {
             Practice CYRA Compiler
           </h2>
           <p className="text-sm text-zinc-400 mt-1">
-            Write or edit Pure Cyber-CYRA code below to test real tokenization, execution output, used words, and error reporting.
+            Select a CYRA template or write your own program below, then click Run Code to compile and view real program output.
           </p>
         </div>
 
