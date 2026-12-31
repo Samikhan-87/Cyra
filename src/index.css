@@ -158,6 +158,14 @@
   margin: 0 auto;
 }
 
+.graphviz-viewport-host svg {
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  display: block;
+}
+
 .dfa-svg-host .dfa-node-active {
   filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.72));
 }

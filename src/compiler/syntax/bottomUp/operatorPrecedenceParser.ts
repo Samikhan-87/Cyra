@@ -439,6 +439,59 @@ export function runOperatorPrecedenceParser(
       const b = tok.terminal;
 
       if (a === EOF_SYMBOL && b === EOF_SYMBOL) {
+        // In Operator Precedence parsing, single-symbol non-terminal chains (e.g. F -> T -> E)
+        // have no terminal between them to trigger ⋗; complete any valid unit-production chain to startSymbol.
+        if (stack.length === 2 && !stack[1].isTerminal && stack[1].symbol !== grammar.startSymbol) {
+          const findUnitChain = (from: string, target: string): Production[] | null => {
+            const queue: { sym: string; path: Production[] }[] = [{ sym: from, path: [] }];
+            const seen = new Set<string>([from]);
+            while (queue.length > 0) {
+              const cur = queue.shift()!;
+              for (const p of grammar.productions) {
+                if (p.rhs.length === 1 && p.rhs[0] === cur.sym) {
+                  const nextPath = [...cur.path, p];
+                  if (p.lhs === target) return nextPath;
+                  if (!seen.has(p.lhs)) {
+                    seen.add(p.lhs);
+                    queue.push({ sym: p.lhs, path: nextPath });
+                  }
+                }
+              }
+            }
+            return null;
+          };
+
+          const unitChain = findUnitChain(stack[1].symbol, grammar.startSymbol);
+          if (unitChain) {
+            for (const prod of unitChain) {
+              const childItem = stack.pop()!;
+              const parentNode: ParseTreeNode = {
+                id: newNodeId(),
+                symbol: prod.lhs,
+                kind: 'non-terminal',
+                productionId: prod.id,
+                children: childItem.treeNode ? [childItem.treeNode] : [],
+              };
+              stack.push({ symbol: prod.lhs, isTerminal: false, treeNode: parentNode });
+              finalTree = snapshotForest();
+              const prodText = formatProduction(prod);
+              steps.push({
+                step: stepNum++,
+                stack: formatStack(),
+                remainingInput: remaining(),
+                relation: '⋗',
+                action: `Reduce ${prodText} (unit)`,
+                production: prodText,
+                activeStateId: 'REDUCE',
+                activeEdgeId: 'COMPARE->REDUCE',
+                activeTreeNodeId: parentNode.id,
+                parseTreeSnapshot: cloneTree(finalTree),
+                explanation: `Completed unit-production chain using ${prodText} to reach start symbol '${grammar.startSymbol}'.`,
+              });
+            }
+          }
+        }
+
         accepted = stack.length === 2 && stack[1].symbol === grammar.startSymbol;
         finalTree = stack[1]?.treeNode ?? snapshotForest();
         if (!accepted && errors.length === 0) {

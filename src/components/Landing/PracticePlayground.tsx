@@ -326,25 +326,13 @@ export function PracticePlayground({ onOpenInStudio }: PracticePlaygroundProps) 
 
           <div className="h-[354px] overflow-y-auto p-4 font-mono text-[13px] leading-relaxed">
             {!result ? (
-              <div className="h-full flex flex-col justify-between">
-                <div className="space-y-2">
-                  <div className="text-zinc-500">
-                    <span className="text-emerald-400">$</span> cyra run {activeFileName}
-                  </div>
-                  <div className="text-zinc-400 text-xs font-sans">
-                    Click <span className="font-semibold text-white">Run Code</span> (or press{' '}
-                    <span className="font-semibold text-zinc-200">Ctrl+Enter</span>) to compile and execute.
-                  </div>
+              <div className="space-y-2">
+                <div className="text-zinc-500">
+                  <span className="text-emerald-400">$</span> cyra run {activeFileName}
                 </div>
-                <div className="pt-4">
-                  <button
-                    type="button"
-                    onClick={() => handleCompile(code)}
-                    className="px-4 py-2 rounded-sm bg-white text-[#08080C] hover:bg-zinc-200 text-xs font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Run Code</span>
-                  </button>
+                <div className="text-zinc-400 text-xs font-sans">
+                  Click <span className="font-semibold text-white">Run Code</span> (or press{' '}
+                  <span className="font-semibold text-zinc-200">Ctrl+Enter</span>) to compile and execute.
                 </div>
               </div>
             ) : (

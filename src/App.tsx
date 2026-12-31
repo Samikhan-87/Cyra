@@ -258,39 +258,20 @@ export function App() {
                 type="button"
                 onClick={handleReturnHome}
                 title="Back to CYRA Home"
-                className="flex items-center gap-3 px-2 mb-7 text-left hover:opacity-90 transition-opacity cursor-pointer"
+                className="flex items-center gap-3 px-2 mb-6 text-left hover:opacity-90 transition-opacity cursor-pointer"
               >
-                <div className="w-9 h-9 rounded-xl bg-[#A79BFF]/15 border border-[#A79BFF]/30 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] flex items-center justify-center">
                   <img
                     src="/cyra-logo.png"
                     alt="CYRA Logo"
-                    className="w-5 h-5 object-contain"
+                    className="w-4.5 h-4.5 object-contain"
                   />
                 </div>
                 <div>
                   <div className="text-base font-semibold text-white tracking-tight">CYRA</div>
-                  <div className="text-xs text-[#9A9BB0]">Compiler Studio</div>
+                  <div className="text-xs text-[#8E90A2]">Compiler Studio</div>
                 </div>
               </button>
-
-          {/* Greeting / Workspace Identity Block */}
-          <div className="px-2 mb-7">
-            <div className="text-[22px] font-semibold text-white leading-snug tracking-tight">
-              CYRA Studio
-            </div>
-            <div className="text-xs text-[#7D7F94] mt-1">
-              Pipeline: 7 Phases ·{' '}
-              {compilation
-                ? activePhase === 'lexical'
-                  ? hasLexicalErrors
-                    ? `${lexicalErrors.length} lex error(s)`
-                    : `${compilation.lexer.durationMs} ms`
-                  : compilation.success
-                    ? `${compilation.totalDurationMs} ms`
-                    : `${compilation.diagnostics.length} error(s)`
-                : 'Ready'}
-            </div>
-          </div>
 
           {/* Grouped Navigation */}
           <nav className="space-y-5">
@@ -318,7 +299,7 @@ export function App() {
                         </span>
 
                         {isActive ? (
-                          <span className="w-[2.5px] h-4 rounded-full bg-white/90 shadow-[0_0_8px_rgba(255,255,255,0.65)] shrink-0" />
+                          <span className="w-[2px] h-4 rounded-full bg-white/85 shrink-0" />
                         ) : phase.comingSoon ? (
                           <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.09] text-[#9A9BB0] shrink-0">
                             Soon
@@ -336,11 +317,9 @@ export function App() {
         </div>
 
         {/* Sidebar Footer */}
-        <div className="mt-6 pt-4 border-t border-white/[0.07] px-2 text-xs text-[#73758A] space-y-1">
-          <div>
-            Language: <span className="text-zinc-200 font-medium">CYRA</span>
-          </div>
-          <div>Mode: Educational compiler demo</div>
+        <div className="mt-6 pt-4 border-t border-white/[0.07] px-2 text-xs text-[#73758A] flex items-center justify-between">
+          <span>Language: <span className="text-zinc-200 font-medium">CYRA</span></span>
+          <span className="text-[#5B5D70]">v1.0</span>
         </div>
       </aside>
 
@@ -364,106 +343,24 @@ export function App() {
             <span className="text-zinc-200 font-medium">{activePhaseMeta.label}</span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex px-3.5 py-1 rounded-full glass-btn-dark text-xs font-mono text-[#C4BBFF]">
-              Compiler Workspace
+          {compilation && !activePhaseMeta.comingSoon && (
+            <span className="text-xs text-[#7D7F94] tabular-nums">
+              {activePhase === 'lexical'
+                ? `${compilation.lexer.durationMs} ms`
+                : `${compilation.totalDurationMs} ms`}
             </span>
-            <span
-              className={`px-3.5 py-1 rounded-full text-xs font-medium border ${
-                activePhaseMeta.comingSoon
-                  ? 'bg-[#8B7CFF]/15 border-[#A79BFF]/30 text-[#D8D2FF]'
-                  : !compilation
-                    ? 'bg-white/[0.03] border-white/10 text-zinc-300'
-                    : activePhase === 'lexical'
-                      ? hasLexicalErrors
-                        ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                        : (lexer?.tokens.length ?? 0) === 0
-                          ? 'bg-white/[0.03] border-white/10 text-zinc-300'
-                          : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : compilation.success
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                        : 'bg-red-500/10 border-red-500/30 text-red-300'
-              }`}
-            >
-              {activePhaseMeta.comingSoon
-                ? 'Coming Soon'
-                : compilation
-                  ? activePhase === 'lexical'
-                    ? hasLexicalErrors
-                      ? `${lexicalErrors.length} Lexical Error(s)`
-                      : (lexer?.tokens.length ?? 0) === 0
-                        ? 'Ready'
-                        : `Lexical Passed · ${lexer?.tokens.length ?? 0} Tokens`
-                    : compilation.success
-                      ? 'Completed'
-                      : `${compilation.diagnostics.length} Error(s)`
-                  : 'Ready'}
-            </span>
-          </div>
+          )}
         </header>
-
-        {/* Horizontal Telemetry Ticker Strip */}
-        <div className="border-b border-white/[0.06] px-6 py-3 flex items-center gap-6 overflow-x-auto text-[13px] font-mono bg-[#0B0B11]/50">
-          <TickerItem label="TOKENS" value={String(summary?.totalTokens ?? 0)} accent="text-white" />
-          <TickerItem
-            label="KEYWORDS"
-            value={String(summary?.reservedWords ?? 0)}
-            accent="text-[#C4BBFF]"
-          />
-          <TickerItem
-            label="IDENTIFIERS"
-            value={String(summary?.identifiers ?? 0)}
-            accent="text-sky-300"
-          />
-          <TickerItem
-            label="OPERATORS"
-            value={String(summary?.operators ?? 0)}
-            accent="text-emerald-300"
-          />
-          <TickerItem
-            label={activePhase === 'lexical' ? 'LEX ERRORS' : 'ERRORS'}
-            value={String(
-              activePhase === 'lexical'
-                ? lexicalErrors.length
-                : (compilation?.diagnostics.length ?? 0)
-            )}
-            accent={
-              (activePhase === 'lexical'
-                ? lexicalErrors.length
-                : (compilation?.diagnostics.length ?? 0)) > 0
-                ? 'text-red-400'
-                : 'text-emerald-400'
-            }
-          />
-          <TickerItem
-            label="TIME"
-            value={compilation ? `${compilation.totalDurationMs} ms` : '0.00 ms'}
-            accent="text-zinc-300"
-            last
-          />
-        </div>
 
         {/* Single-Column Vertical Flow */}
         <main className="w-full max-w-[1100px] mx-auto px-6 py-7 space-y-5 flex-1">
-          {/* Two-Tone Phase Header */}
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 text-[13px] text-[#8E90A2] mb-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#A79BFF] shadow-[0_0_8px_rgba(167,155,255,0.8)]" />
-                <span>
-                  {activePhaseMeta.comingSoon
-                    ? `Phase ${activePhaseMeta.num} · Coming Soon`
-                    : compilation
-                      ? `${lexer?.durationMs ?? compilation.totalDurationMs} ms`
-                      : 'Live Compiler · Ready for input'}
-                </span>
-              </div>
-              <h1 className="text-3xl font-semibold tracking-tight">
-                <span className="text-white">{activePhaseMeta.titlePrimary} </span>
-                <span className="text-[#8E90A2] font-normal">{activePhaseMeta.titleSecondary}</span>
-              </h1>
-              <p className="text-sm text-[#7D7F94] mt-1">{activePhaseMeta.subtitle}</p>
-            </div>
+          {/* Clean Phase Header */}
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">
+              <span className="text-white">{activePhaseMeta.titlePrimary} </span>
+              <span className="text-[#8E90A2] font-normal">{activePhaseMeta.titleSecondary}</span>
+            </h1>
+            <p className="text-sm text-[#7D7F94] mt-1">{activePhaseMeta.subtitle}</p>
           </div>
 
           {activePhase === 'lexical' ? (
@@ -523,42 +420,25 @@ export function App() {
 
               {/* 4 Metric Cards */}
               <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <MetricBox
-                  label="Total Tokens"
-                  value={summary?.totalTokens ?? 0}
-                  accentBar="bg-amber-400"
-                  badge="STREAM"
-                />
+                <MetricBox label="Total Tokens" value={summary?.totalTokens ?? 0} />
                 <MetricBox
                   label="Keywords"
                   value={summary?.reservedWords ?? 0}
-                  accentBar="bg-[#8B7CFF]"
-                  badge="RESERVED"
                   onClick={() => {
                     document
                       .getElementById('lexical-reserved-words')
                       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
                 />
-                <MetricBox
-                  label="Identifiers"
-                  value={summary?.identifiers ?? 0}
-                  accentBar="bg-sky-400"
-                  badge="SYMBOLS"
-                />
-                <MetricBox
-                  label="Operators"
-                  value={summary?.operators ?? 0}
-                  accentBar="bg-emerald-400"
-                  badge="OPS"
-                />
+                <MetricBox label="Identifiers" value={summary?.identifiers ?? 0} />
+                <MetricBox label="Operators" value={summary?.operators ?? 0} />
               </section>
 
               {/* Token Table Card */}
               <section className="glass-card rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-semibold text-white">Token Table</h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-400">
+                  <span className="text-xs text-[#8E90A2] tabular-nums">
                     {lexer ? `${lexer.tokens.length} records` : '0 records'}
                   </span>
                 </div>
@@ -722,27 +602,23 @@ export function App() {
             <ReservedWordsPanel tokens={lexer?.tokens ?? []} />
           ) : (
             <section className="glass-card rounded-2xl p-10 text-center flex flex-col items-center justify-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-[#8B7CFF]/15 border border-[#A79BFF]/30 flex items-center justify-center text-[#D8D2FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/[0.1] flex items-center justify-center text-zinc-300">
                 {activePhaseMeta.icon}
               </div>
 
-              <span className="px-3 py-1 rounded-full border border-[#A79BFF]/30 bg-[#8B7CFF]/15 text-xs font-semibold tracking-wider uppercase text-[#D8D2FF]">
-                Coming Soon
-              </span>
+              <div className="text-xs font-medium uppercase tracking-wider text-[#8E90A2]">
+                Phase {activePhaseMeta.num} · Planned
+              </div>
 
-              <h2 className="text-2xl font-semibold text-white">
-                Phase {activePhaseMeta.num}: {activePhaseMeta.label}
-              </h2>
+              <h2 className="text-2xl font-semibold text-white">{activePhaseMeta.label}</h2>
 
               <p className="text-sm text-[#8E90A2] max-w-lg leading-relaxed">
-                {activePhaseMeta.subtitle}. This phase is scheduled for upcoming CYRA Compiler
-                Construction milestones. Lexical Analysis, Tokenization, Graphviz DFA Visualization,
-                Error Handling, and Symbol Table inspection are live in Phase 01.
+                {activePhaseMeta.subtitle}. This phase is not yet implemented. Lexical Analysis and Syntax Analysis are active.
               </p>
 
               <button
                 onClick={() => handleSelectPhase('lexical')}
-                className="glass-btn-purple flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-[13.5px] font-medium cursor-pointer mt-2"
+                className="glass-btn-dark flex items-center gap-2 px-4 py-2 rounded-xl text-zinc-200 hover:text-white text-sm font-medium cursor-pointer mt-1"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back to Lexical Analyzer</span>
@@ -762,40 +638,13 @@ export function App() {
   );
 }
 
-function TickerItem({
-  label,
-  value,
-  accent,
-  last,
-}: {
-  label: string;
-  value: string;
-  accent: string;
-  last?: boolean;
-}) {
-  return (
-    <div
-      className={`flex items-center gap-2 shrink-0 ${
-        last ? '' : 'pr-6 border-r border-white/[0.08]'
-      }`}
-    >
-      <span className="text-[11px] tracking-wider text-[#6C6E82]">{label}</span>
-      <span className={`font-semibold ${accent}`}>{value}</span>
-    </div>
-  );
-}
-
 function MetricBox({
   label,
   value,
-  accentBar,
-  badge,
   onClick,
 }: {
   label: string;
   value: number;
-  accentBar: string;
-  badge: string;
   onClick?: () => void;
 }) {
   return (
@@ -813,23 +662,18 @@ function MetricBox({
             }
           : undefined
       }
-      title={onClick ? 'Click to view CYRA Reserved Words & Language Reference' : undefined}
-      className={`glass-card rounded-2xl p-4 relative overflow-hidden ${
+      title={onClick ? 'Scroll to Reserved Words used in current code' : undefined}
+      className={`glass-card rounded-xl p-4 ${
         onClick
-          ? 'cursor-pointer hover:border-[#A79BFF]/45 hover:bg-[#8B7CFF]/[0.06] transition-all'
+          ? 'cursor-pointer hover:border-white/[0.2] transition-colors'
           : ''
       }`}
     >
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <span className={`w-1 h-4 rounded-full ${accentBar}`} />
-          <span className="text-[13px] text-[#8E90A2]">{label}</span>
-        </div>
-        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[#8E90A2]">
-          {onClick ? `${badge} · VIEW` : badge}
-        </span>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-xs font-medium text-[#8E90A2]">{label}</span>
+        {onClick && <span className="text-[11px] text-[#7D7F94]">View →</span>}
       </div>
-      <div className="text-3xl font-semibold text-white font-mono pl-3">{value}</div>
+      <div className="text-2xl font-semibold text-white tabular-nums">{value}</div>
     </div>
   );
 }

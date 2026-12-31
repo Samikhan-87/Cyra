@@ -507,6 +507,37 @@ function escapeDot(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
+function wrapLongItemLine(line: string, maxLen = 62): string[] {
+  if (line.length <= maxLen) return [line];
+  const commaIdx = line.indexOf(' , ');
+  if (commaIdx > 0) {
+    const prodPart = line.slice(0, commaIdx);
+    const laPart = line.slice(commaIdx + 3);
+    const tokens = laPart.split('/');
+    const wrapped: string[] = [prodPart];
+    let cur = '  , ';
+    for (let i = 0; i < tokens.length; i++) {
+      const seg = i === 0 ? tokens[i] : `/${tokens[i]}`;
+      if (cur.length + seg.length > maxLen && cur.length > 4) {
+        wrapped.push(cur);
+        cur = `    ${tokens[i]}`;
+      } else {
+        cur += seg;
+      }
+    }
+    if (cur.trim().length > 0) wrapped.push(cur);
+    return wrapped;
+  }
+  return [line];
+}
+
+function formatMultilineDotLabel(header: string, itemLines: string[]): string {
+  const escapedHeader = escapeDot(header);
+  if (itemLines.length === 0) return escapedHeader;
+  const escapedItems = itemLines.map((l) => escapeDot(l));
+  return `${escapedHeader}\\n${escapedItems.join('\\l')}\\l`;
+}
+
 function formatItemLine(it: LRItem, includeLookahead: boolean): string {
   const eff = effectiveRhs(it.rhs);
   const parts = [...eff];
@@ -527,8 +558,7 @@ export function generateLRAutomatonDot(
   focusStateId?: string | 'ALL'
 ): string {
   const isFocused = Boolean(focusStateId && focusStateId !== 'ALL');
-  const isCappedOverview = !isFocused && states.length > 45;
-  const maxOverviewStates = 55;
+  const isCompactFull = !isFocused && states.length > 35;
 
   const visibleStateIds = new Set<string>();
   let visibleTransitions: AutomatonTransition[];
@@ -542,13 +572,6 @@ export function generateLRAutomatonDot(
       visibleStateIds.add(tr.from);
       visibleStateIds.add(tr.to);
     }
-  } else if (isCappedOverview) {
-    for (const st of states.slice(0, maxOverviewStates)) {
-      visibleStateIds.add(st.id);
-    }
-    visibleTransitions = transitions.filter(
-      (tr) => visibleStateIds.has(tr.from) && visibleStateIds.has(tr.to)
-    );
   } else {
     for (const st of states) visibleStateIds.add(st.id);
     visibleTransitions = transitions;
@@ -560,18 +583,15 @@ export function generateLRAutomatonDot(
     'digraph LR_Automaton {',
     '  rankdir=LR;',
     '  bgcolor="transparent";',
-    '  pad="0.4";',
-    `  nodesep="${isCappedOverview ? '0.32' : '0.55'}";`,
-    `  ranksep="${isCappedOverview ? '0.55' : '0.85'}";`,
-    `  splines=${isCappedOverview ? 'false' : 'true'};`,
-    '  dpi=108;',
-    '  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=11, style="filled,rounded", penwidth=2.0, margin="0.2,0.14"];',
-    '  edge [fontname="JetBrains Mono, Consolas, monospace", fontsize=10, arrowsize=0.88, penwidth=1.8];',
+    '  pad="0.45";',
+    `  nodesep="${isFocused ? '0.65' : isCompactFull ? '0.35' : '0.55'}";`,
+    `  ranksep="${isFocused ? '1.05' : isCompactFull ? '0.6' : '0.9'}";`,
+    `  splines=${isCompactFull ? 'false' : 'true'};`,
+    '  dpi=96;',
+    '  node [fontname="Courier", fontsize=10.5, style="filled,rounded", penwidth=2.0, margin="0.28,0.18"];',
+    '  edge [fontname="Courier", fontsize=10, arrowsize=0.88, penwidth=1.8];',
     '  __start [shape=point, width=0.2, color="#A79BFF", fillcolor="#A79BFF"];',
   ];
-
-  // For full automaton of large grammars keep labels concise; for focused state show all items
-  const maxShownItems = isFocused ? 20 : visibleStates.length > 80 ? 3 : visibleStates.length > 40 ? 5 : 12;
 
   if (states[0] && visibleStateIds.has(states[0].id)) {
     lines.push(`  __start -> "${escapeDot(states[0].id)}" [color="#A79BFF", penwidth=2.6];`);
@@ -586,15 +606,19 @@ export function generateLRAutomatonDot(
         : st.id;
 
     let label: string;
-    if (isCappedOverview) {
-      label = `${header}\\n(${st.items.length} items)`;
+    if (isCompactFull) {
+      label = `${escapeDot(header)}\\n(${st.items.length} items)`;
     } else {
-      const limit = isFocusTarget ? 25 : maxShownItems;
-      const shown = st.items.slice(0, limit).map((it) => formatItemLine(it, includeLookahead));
-      if (st.items.length > limit) {
-        shown.push(`... +${st.items.length - limit} more`);
+      const limit = isFocusTarget ? 30 : isFocused ? 8 : 12;
+      const itemLines: string[] = [];
+      const slice = st.items.slice(0, limit);
+      for (const it of slice) {
+        itemLines.push(...wrapLongItemLine(formatItemLine(it, includeLookahead), 62));
       }
-      label = `${header}\\n${shown.join('\\n')}`;
+      if (st.items.length > limit) {
+        itemLines.push(`... +${st.items.length - limit} more`);
+      }
+      label = formatMultilineDotLabel(header, itemLines);
     }
 
     let fillcolor = '#141726';
@@ -636,7 +660,7 @@ export function generateLRAutomatonDot(
     }
 
     lines.push(
-      `  "${escapeDot(st.id)}" [shape=box, peripheries=${peripheries}, label="${escapeDot(label)}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}];`
+      `  "${escapeDot(st.id)}" [shape=box, peripheries=${peripheries}, label="${label}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${penwidth}];`
     );
   }
 
@@ -647,14 +671,7 @@ export function generateLRAutomatonDot(
     const fontcolor = active ? '#FEF3C7' : isGoto ? '#E9D5FF' : '#E0F2FE';
     const style = isGoto ? 'dashed' : 'solid';
     lines.push(
-      `  "${escapeDot(tr.from)}" -> "${escapeDot(tr.to)}" [label=" ${escapeDot(tr.symbol)} ", color="${color}", fontcolor="${fontcolor}", style=${style}, penwidth=${active ? 2.9 : 1.9}];`
-    );
-  }
-
-  if (isCappedOverview) {
-    const hiddenCount = states.length - visibleStates.length;
-    lines.push(
-      `  __more [shape=note, label="+${hiddenCount} additional states\\nSelect any state from dropdown to inspect", fillcolor="#1E1B4B", color="#A79BFF", fontcolor="#D8D2FF", penwidth=1.8];`
+      `  "${escapeDot(tr.from)}" -> "${escapeDot(tr.to)}" [label="  ${escapeDot(tr.symbol)}  ", color="${color}", fontcolor="${fontcolor}", style=${style}, penwidth=${active ? 2.9 : 1.9}];`
     );
   }
 

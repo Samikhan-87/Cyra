@@ -187,35 +187,22 @@ export function ReservedWordsPanel({
     <section id={id} className="scroll-mt-6">
       <div className="glass-card rounded-2xl p-5 space-y-4">
         {/* Top Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#8B7CFF]/15 border border-[#A79BFF]/30 flex items-center justify-center text-[#D8D2FF] shrink-0">
-              {usedOnly ? <Code2 className="w-4 h-4" /> : <BookMarked className="w-4 h-4" />}
-            </div>
-            <div>
-              <h3 className={`${compactTitle ? 'text-sm' : 'text-base'} font-semibold text-white`}>
-                {usedOnly
-                  ? 'Reserved Words & Operators Used in Current Program'
-                  : 'CYRA Reserved Words, Operators & Language Reference'}
-              </h3>
-              <p className="text-[13px] text-[#8E90A2]">
-                {usedOnly
-                  ? 'Unified scrollable table of all CYRA keywords, data types, operators, booleans, built-ins, and delimiters in your active code.'
-                  : 'All CYRA keywords, data types, operators & condition types, booleans, built-ins, and delimiters in one unified scroller.'}
-              </p>
-            </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div>
+            <h3 className={`${compactTitle ? 'text-sm' : 'text-base'} font-semibold text-white`}>
+              {usedOnly
+                ? 'Reserved Words & Operators Used in Current Program'
+                : 'CYRA Reserved Words, Operators & Language Reference'}
+            </h3>
+            <p className="text-[13px] text-[#8E90A2] mt-0.5">
+              {usedOnly
+                ? 'Unified scrollable table of all CYRA keywords, data types, operators, booleans, built-ins, and delimiters in your active code.'
+                : 'All CYRA keywords, data types, operators & condition types, booleans, built-ins, and delimiters in one unified scroller.'}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-            <span className="px-2.5 py-1 rounded-full bg-[#8B7CFF]/15 border border-[#A79BFF]/30 text-[#D8D2FF]">
-              {usedReservedCount}/10 reserved
-            </span>
-            <span className="px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/25 text-cyan-200">
-              {usedOpCount}/17 ops
-            </span>
-            <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-zinc-300">
-              {visibleRows.length} items
-            </span>
+          <div className="text-xs text-[#8E90A2] tabular-nums shrink-0">
+            {usedReservedCount}/10 reserved · {usedOpCount}/17 operators · {visibleRows.length} items
           </div>
         </div>
 

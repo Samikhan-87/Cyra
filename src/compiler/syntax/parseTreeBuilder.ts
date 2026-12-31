@@ -107,10 +107,10 @@ export function generateParseTreeDot(
     'digraph ParseTree {',
     '  rankdir=TB;',
     '  bgcolor="transparent";',
-    '  pad="0.3";',
-    '  nodesep="0.3";',
-    '  ranksep="0.45";',
-    '  node [fontname="JetBrains Mono, Consolas, monospace", fontsize=10, style="filled,rounded", penwidth=1.4];',
+    '  pad="0.35";',
+    '  nodesep="0.35";',
+    '  ranksep="0.5";',
+    '  node [fontname="Courier", fontsize=10, style="filled,rounded", penwidth=1.4, margin="0.22,0.14"];',
     '  edge [color="#475569", arrowsize=0.7];',
   ];
 
@@ -124,7 +124,7 @@ export function generateParseTreeDot(
     let fillcolor = '#141522';
     let color = '#8B7CFF';
     let fontcolor = '#E2E8F0';
-    let label = node.symbol;
+    let dotLabel = escapeDot(node.symbol);
 
     if (node.kind === 'terminal') {
       shape = 'ellipse';
@@ -132,14 +132,14 @@ export function generateParseTreeDot(
       color = '#38BDF8';
       fontcolor = '#E0F2FE';
       if (node.lexeme && node.lexeme !== node.symbol) {
-        label = `${node.symbol}\\n"${node.lexeme}"`;
+        dotLabel = `${escapeDot(node.symbol)}\\n"${escapeDot(node.lexeme)}"`;
       }
     } else if (node.kind === 'epsilon') {
       shape = 'diamond';
       fillcolor = '#181822';
       color = '#64748B';
       fontcolor = '#94A3B8';
-      label = 'ε';
+      dotLabel = 'ε';
     }
 
     if (isActive) {
@@ -149,7 +149,7 @@ export function generateParseTreeDot(
     }
 
     lines.push(
-      `  "${escapeDot(node.id)}" [shape=${shape}, label="${escapeDot(label)}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${isActive ? 2.4 : 1.4}];`
+      `  "${escapeDot(node.id)}" [shape=${shape}, label="${dotLabel}", fillcolor="${fillcolor}", color="${color}", fontcolor="${fontcolor}", penwidth=${isActive ? 2.4 : 1.4}];`
     );
 
     if (emittedCount >= maxNodes && node.children.length > 0) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, Image as ImageIcon, Maximize2, Minus, Plus } from 'lucide-react';
 import { getVizInstance } from '../../utils/vizInstance';
 
@@ -10,6 +10,23 @@ interface GraphvizViewportProps {
   heightClass?: string;
   emptyMessage?: string;
   onSelectNodeId?: (nodeId: string) => void;
+}
+
+function readSvgDimensions(svgEl: SVGSVGElement): { width: number; height: number } {
+  const vb = svgEl.viewBox?.baseVal;
+  if (vb && vb.width > 0 && vb.height > 0) {
+    return { width: vb.width, height: vb.height };
+  }
+  const attrW = parseFloat(svgEl.getAttribute('width') || '');
+  const attrH = parseFloat(svgEl.getAttribute('height') || '');
+  if (Number.isFinite(attrW) && Number.isFinite(attrH) && attrW > 0 && attrH > 0) {
+    return { width: attrW, height: attrH };
+  }
+  const rect = svgEl.getBoundingClientRect();
+  return {
+    width: Math.max(100, rect.width || 800),
+    height: Math.max(100, rect.height || 500),
+  };
 }
 
 export function GraphvizViewport({
@@ -101,21 +118,47 @@ export function GraphvizViewport({
     };
   }, [svg, onSelectNodeId]);
 
+  const fitToScreen = useCallback(() => {
+    const container = containerRef.current;
+    const svgEl = svgHostRef.current?.querySelector('svg');
+    if (!container || !svgEl) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    const { width: svgW, height: svgH } = readSvgDimensions(svgEl);
+    const pad = 40;
+    const availW = Math.max(120, container.clientWidth - pad);
+    const availH = Math.max(120, container.clientHeight - pad);
+    const rawScale = Math.min(availW / svgW, availH / svgH, 1.35);
+    const nextZoom = Math.min(5, Math.max(0.1, Number(rawScale.toFixed(3))));
+    setZoom(nextZoom);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  // Auto fit-to-screen whenever a new SVG finishes rendering
+  useEffect(() => {
+    if (!svg || rendering) return;
+    const raf = requestAnimationFrame(() => {
+      fitToScreen();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [svg, rendering, fitToScreen]);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !svg) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.12 : -0.12;
-      setZoom((z) => Math.min(3.5, Math.max(0.25, Number((z + delta).toFixed(2)))));
+      setZoom((z) => Math.min(5, Math.max(0.1, Number((z + delta).toFixed(2)))));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, [svg]);
 
   const handleReset = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    fitToScreen();
   };
 
   const handleExportSVG = () => {
@@ -134,19 +177,25 @@ export function GraphvizViewport({
     const svgEl = host?.querySelector('svg');
     if (!svgEl) return;
 
+    const { width: baseW, height: baseH } = readSvgDimensions(svgEl);
+    const cloned = svgEl.cloneNode(true) as SVGSVGElement;
+    cloned.setAttribute('width', String(Math.ceil(baseW)));
+    cloned.setAttribute('height', String(Math.ceil(baseH)));
+
     const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svgEl);
+    const svgStr = serializer.serializeToString(cloned);
     const img = new Image();
     const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(svgBlob);
 
     img.onload = () => {
-      const scale = 2;
-      const w = Math.max(400, img.naturalWidth || svgEl.clientWidth || 800);
-      const h = Math.max(300, img.naturalHeight || svgEl.clientHeight || 500);
+      const maxDim = 4096;
+      const scale = Math.min(2, maxDim / Math.max(baseW, baseH, 1));
+      const w = Math.max(200, Math.ceil(baseW));
+      const h = Math.max(150, Math.ceil(baseH));
       const canvas = document.createElement('canvas');
-      canvas.width = w * scale;
-      canvas.height = h * scale;
+      canvas.width = Math.ceil(w * scale);
+      canvas.height = Math.ceil(h * scale);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.fillStyle = '#0A0B10';
@@ -197,7 +246,7 @@ export function GraphvizViewport({
           >
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.25, Number((z - 0.2).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.max(0.1, Number((z - 0.15).toFixed(2))))}
               title="Zoom Out"
               className="p-1.5 rounded-lg hover:bg-white/[0.08] text-zinc-300 hover:text-white cursor-pointer"
             >
@@ -208,7 +257,7 @@ export function GraphvizViewport({
             </span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.2).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.min(5, Number((z + 0.15).toFixed(2))))}
               title="Zoom In"
               className="p-1.5 rounded-lg hover:bg-white/[0.08] text-zinc-300 hover:text-white cursor-pointer"
             >
@@ -217,7 +266,7 @@ export function GraphvizViewport({
             <button
               type="button"
               onClick={handleReset}
-              title="Fit / Reset Zoom"
+              title="Fit to Screen"
               className="p-1.5 rounded-lg hover:bg-white/[0.08] text-zinc-300 hover:text-white cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
@@ -245,7 +294,7 @@ export function GraphvizViewport({
         ) : svg ? (
           <div
             ref={svgHostRef}
-            className="dfa-svg-host w-full p-4"
+            className="graphviz-viewport-host flex items-center justify-center p-2"
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               transformOrigin: 'center center',

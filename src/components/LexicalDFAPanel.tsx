@@ -233,17 +233,15 @@ export function LexicalDFAPanel({ lexer, programDFA }: LexicalDFAPanelProps) {
             </p>
           </div>
           <span
-            className={`px-3 py-1 rounded-full text-xs border ${
-              hasLexicalErrors
-                ? 'bg-red-500/10 border-red-500/30 text-red-300 font-medium'
-                : 'glass-btn-dark text-zinc-300'
+            className={`text-xs shrink-0 ${
+              hasLexicalErrors ? 'text-red-300 font-medium' : 'text-[#8E90A2]'
             }`}
           >
             {hasLexicalErrors
-              ? `Halted at ${haltedErrorState ?? 'Error State'} · ${lexicalErrors.length} Lexical Error(s)`
+              ? `Halted at ${haltedErrorState ?? 'Error State'} · ${lexicalErrors.length} lexical error(s)`
               : lexer
-                ? `${programDFA.states.length} Dynamic States · ${programDFA.transitions.length} Edges`
-                : 'Waiting for input'}
+                ? `${programDFA.states.length} states · ${programDFA.transitions.length} transitions`
+                : 'No input tokenized'}
           </span>
         </div>
 
@@ -402,7 +400,7 @@ export function LexicalDFAPanel({ lexer, programDFA }: LexicalDFAPanelProps) {
               <span className="w-2.5 h-2.5 rounded-full bg-[#A79BFF]" /> Start (S0)
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE] shadow-[0_0_8px_rgba(34,211,238,0.8)]" /> Active State / Edge
+              <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE]" /> Active State / Edge
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-[#34D399]" /> Accepting (◎)
@@ -549,7 +547,7 @@ export function LexicalDFAPanel({ lexer, programDFA }: LexicalDFAPanelProps) {
               ? 'Progressive DFA Transition Log'
               : 'Full Input DFA Transition Table'}
           </h3>
-          <span className="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-400">
+          <span className="text-xs text-[#8E90A2] tabular-nums">
             {visibleTransitions.length} transition(s)
           </span>
         </div>

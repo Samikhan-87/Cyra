@@ -1,4 +1,5 @@
 import type { Diagnostic } from '../diagnostics/Diagnostic';
+import type { Token } from '../lexer/Token';
 import type { TokenType } from '../lexer/TokenTypes';
 
 export type ParserCategory = 'top-down' | 'bottom-up';
@@ -259,6 +260,31 @@ export interface SyntaxErrorDetail {
   recovered?: boolean;
 }
 
+export interface ConflictResolutionEvent {
+  step: number;
+  stateId: string;
+  lookahead: string;
+  conflictType: 'SHIFT/REDUCE' | 'REDUCE/REDUCE';
+  candidates: string[];
+  chosen: string;
+  rule: 'shift-over-reduce' | 'first-production';
+}
+
+export interface OperatorExpressionCheck {
+  line: number;
+  source: string;
+  accepted: boolean;
+  error?: string;
+}
+
+export interface ExpressionOnlyModeInfo {
+  active: boolean;
+  reason: string;
+  grammarName: string;
+  extractedExpressions: OperatorExpressionCheck[];
+  activeExpression?: string;
+}
+
 export interface ParserExecutionResult {
   parserId: ParserId;
   parserName: string;
@@ -267,9 +293,11 @@ export interface ParserExecutionResult {
   compatible: boolean;
   compatibilityNotes: string[];
   inputTokens: MappedInputToken[];
+  lexerTokens?: Token[];
   validation: GrammarValidationResult;
   firstFollow: FirstFollowResult;
   operatorPrecedence?: OperatorPrecedenceData;
+  expressionOnlyMode?: ExpressionOnlyModeInfo;
   parsingTable: ParsingTableData;
   automaton: AutomatonData;
   steps: ParseStep[];
@@ -277,5 +305,7 @@ export interface ParserExecutionResult {
   parseTreeDot: string;
   errors: SyntaxErrorDetail[];
   lexicalErrors: Diagnostic[];
+  conflictResolutions?: ConflictResolutionEvent[];
+  conflictResolutionSummary?: string;
   durationMs: number;
 }

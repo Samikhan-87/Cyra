@@ -157,12 +157,24 @@ export function ParsingTablePanel({
   return (
     <div className="space-y-4">
       {parsingTable.conflicts.length > 0 && (
-        <div className="glass-card rounded-2xl p-5 border-red-500/30 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-red-300">
-            <AlertCircle className="w-4 h-4" />
-            <span>{parsingTable.conflicts.length} Parsing Table Conflict(s) Detected</span>
+        <div className="glass-card rounded-2xl p-5 border-red-500/30 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-red-300">
+              <AlertCircle className="w-4 h-4" />
+              <span>{parsingTable.conflicts.length} Parsing Table Conflict(s) Detected</span>
+            </div>
+            {result.conflictResolutions && result.conflictResolutions.length > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[11px] font-mono text-amber-200">
+                {result.conflictResolutions.length} resolved at runtime
+              </span>
+            )}
           </div>
-          <div className="space-y-1.5 font-mono text-xs text-red-200">
+          {result.conflictResolutionSummary && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200">
+              {result.conflictResolutionSummary}
+            </div>
+          )}
+          <div className="space-y-1.5 font-mono text-xs text-red-200 max-h-60 overflow-y-auto">
             {parsingTable.conflicts.map((c, idx) => (
               <div key={idx} className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20">
                 <span className="font-semibold text-red-300">[{c.type}] </span>
@@ -341,24 +353,30 @@ export function ParserDiagramPanel({
 
   const lrStates = result.automaton.states;
   const selectionKey = `${result.parserId}:${lrStates.length}`;
-  const defaultFocus = isLR && lrStates.length > 15 ? (lrStates[0]?.id ?? 'ALL') : 'ALL';
 
-  const [focusSelection, setFocusSelection] = useState<{ key: string; state: string }>({
+  // 'sync' = follow activeStep.activeStateId (Current State + Neighbours)
+  // 'ALL'  = optional Full DFA view
+  // stateId = manually pinned state (Current State + Neighbours)
+  const [viewChoice, setViewChoice] = useState<{ key: string; mode: 'sync' | 'ALL' | string }>({
     key: selectionKey,
-    state: defaultFocus,
+    mode: 'sync',
   });
   const [selectedStateBox, setSelectedStateBox] = useState<{ key: string; id: string | null }>({
     key: selectionKey,
     id: null,
   });
 
+  const currentMode = viewChoice.key === selectionKey ? viewChoice.mode : 'sync';
+  const syncedStateId = activeStep?.activeStateId ?? lrStates[0]?.id ?? 'I0';
   const focusState =
-    focusSelection.key === selectionKey ? focusSelection.state : defaultFocus;
+    currentMode === 'ALL' ? 'ALL' : currentMode === 'sync' ? syncedStateId : currentMode;
+  const isPinned = currentMode !== 'sync' && currentMode !== 'ALL';
+
   const selectedStateId =
     selectedStateBox.key === selectionKey ? selectedStateBox.id : null;
 
-  const setFocusState = (next: string) =>
-    setFocusSelection({ key: selectionKey, state: next });
+  const setFocusMode = (next: 'sync' | 'ALL' | string) =>
+    setViewChoice({ key: selectionKey, mode: next });
   const setSelectedStateId = (id: string | null) =>
     setSelectedStateBox({ key: selectionKey, id });
 
@@ -439,78 +457,123 @@ export function ParserDiagramPanel({
           </div>
 
           {isLR && lrStates.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                title="Previous State"
-                onClick={() => {
-                  const opts = [...lrStates.map((s) => s.id), 'ALL'];
-                  const idx = opts.indexOf(focusState);
-                  const prev = opts[(idx - 1 + opts.length) % opts.length];
-                  setFocusState(prev);
-                  setSelectedStateId(prev === 'ALL' ? null : prev);
-                }}
-                className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusMode('sync');
+                    setSelectedStateId(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
+                    focusState !== 'ALL'
+                      ? 'glass-btn-purple text-white'
+                      : 'glass-btn-dark text-zinc-300'
+                  }`}
+                >
+                  {isPinned ? `Focused · ${focusState}` : `Current State (${focusState})`}
+                </button>
+                {isPinned && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusMode('sync');
+                      setSelectedStateId(null);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-amber-500/15 border border-amber-400/35 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                  >
+                    Sync to Step
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusMode('ALL');
+                    setSelectedStateId(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
+                    focusState === 'ALL'
+                      ? 'glass-btn-purple text-white'
+                      : 'glass-btn-dark text-zinc-300'
+                  }`}
+                >
+                  Full DFA ({lrStates.length})
+                </button>
+              </div>
 
-              <GlassDropdown
-                ariaLabel="Inspect Automaton State"
-                menuWidthClass="w-80 sm:w-96"
-                options={[
-                  ...lrStates.map(
-                    (st, idx): GlassDropdownOption => ({
-                      value: st.id,
-                      label: `State ${idx + 1} · ${st.id}`,
-                      subtitle: `${st.items.length} LR item(s)${st.mergedFrom && st.mergedFrom.length > 1 ? ` · merged: ${st.mergedFrom.join(', ')}` : ''}`,
-                      badge: st.isStart
-                        ? 'Start'
-                        : st.isAccept
-                          ? 'Accept'
-                          : st.mergedFrom && st.mergedFrom.length > 1
-                            ? 'Merged'
-                            : `${st.items.length} items`,
-                      accent: st.isStart
-                        ? 'purple'
-                        : st.isAccept
-                          ? 'emerald'
-                          : st.mergedFrom && st.mergedFrom.length > 1
-                            ? 'amber'
-                            : 'default',
-                      icon: <CircleDot className="w-4 h-4 text-sky-300" />,
-                    })
-                  ),
-                  {
-                    value: 'ALL',
-                    label: `Complete Full Automaton (All ${lrStates.length} States)`,
-                    subtitle: `${result.automaton.transitions.length} transitions · full canonical DFA`,
-                    badge: 'Full DFA',
-                    accent: 'purple',
-                    icon: <Network className="w-4 h-4 text-[#C4BBFF]" />,
-                  },
-                ]}
-                value={focusState}
-                onChange={(val) => {
-                  setFocusState(val);
-                  setSelectedStateId(val === 'ALL' ? null : val);
-                }}
-              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  title="Previous State"
+                  onClick={() => {
+                    const opts = [...lrStates.map((s) => s.id), 'ALL'];
+                    const idx = opts.indexOf(focusState);
+                    const prev = opts[(idx - 1 + opts.length) % opts.length];
+                    setFocusMode(prev);
+                    setSelectedStateId(prev === 'ALL' ? null : prev);
+                  }}
+                  className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
 
-              <button
-                type="button"
-                title="Next State"
-                onClick={() => {
-                  const opts = [...lrStates.map((s) => s.id), 'ALL'];
-                  const idx = opts.indexOf(focusState);
-                  const next = opts[(idx + 1) % opts.length];
-                  setFocusState(next);
-                  setSelectedStateId(next === 'ALL' ? null : next);
-                }}
-                className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+                <GlassDropdown
+                  ariaLabel="Inspect Automaton State"
+                  menuWidthClass="w-80 sm:w-96"
+                  options={[
+                    ...lrStates.map(
+                      (st, idx): GlassDropdownOption => ({
+                        value: st.id,
+                        label: `State ${idx + 1} · ${st.id}`,
+                        subtitle: `${st.items.length} LR item(s)${st.mergedFrom && st.mergedFrom.length > 1 ? ` · merged: ${st.mergedFrom.join(', ')}` : ''}`,
+                        badge: st.isStart
+                          ? 'Start'
+                          : st.isAccept
+                            ? 'Accept'
+                            : st.mergedFrom && st.mergedFrom.length > 1
+                              ? 'Merged'
+                              : `${st.items.length} items`,
+                        accent: st.isStart
+                          ? 'purple'
+                          : st.isAccept
+                            ? 'emerald'
+                            : st.mergedFrom && st.mergedFrom.length > 1
+                              ? 'amber'
+                              : 'default',
+                        icon: <CircleDot className="w-4 h-4 text-sky-300" />,
+                      })
+                    ),
+                    {
+                      value: 'ALL',
+                      label: `Full DFA View (All ${lrStates.length} States)`,
+                      subtitle: `${result.automaton.transitions.length} transitions · fit-to-screen`,
+                      badge: 'Full DFA',
+                      accent: 'purple',
+                      icon: <Network className="w-4 h-4 text-[#C4BBFF]" />,
+                    },
+                  ]}
+                  value={focusState}
+                  onChange={(val) => {
+                    setFocusMode(val);
+                    setSelectedStateId(val === 'ALL' ? null : val);
+                  }}
+                />
+
+                <button
+                  type="button"
+                  title="Next State"
+                  onClick={() => {
+                    const opts = [...lrStates.map((s) => s.id), 'ALL'];
+                    const idx = opts.indexOf(focusState);
+                    const next = opts[(idx + 1) % opts.length];
+                    setFocusMode(next);
+                    setSelectedStateId(next === 'ALL' ? null : next);
+                  }}
+                  className="glass-btn-dark p-2 rounded-full text-zinc-200 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -542,7 +605,12 @@ export function ParserDiagramPanel({
           dot={activeDot}
           fileNamePrefix={`cyra_${result.parserId}_diagram`}
           heightClass="h-[460px]"
-          onSelectNodeId={(id) => setSelectedStateId(id)}
+          onSelectNodeId={(id) => {
+            setSelectedStateId(id);
+            if (isLR && lrStates.some((s) => s.id === id)) {
+              setFocusMode(id);
+            }
+          }}
         />
       </div>
 

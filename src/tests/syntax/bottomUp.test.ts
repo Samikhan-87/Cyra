@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { generateLRAutomatonDot } from '../../compiler/syntax/bottomUp/lrAutomaton';
 import { parseGrammarText } from '../../compiler/syntax/grammarModel';
 import { GRAMMAR_PRESETS } from '../../compiler/syntax/grammarPresets';
 import { runSyntaxAnalysis } from '../../compiler/syntax/syntaxEngine';
+import type { ParserId } from '../../compiler/syntax/types';
 import { CYRA_SAMPLES } from '../../samples/samples';
 
 const cyraGrammar = GRAMMAR_PRESETS.find((g) => g.id === 'cyra-default')!;
@@ -10,6 +12,17 @@ const clrVsLalr = GRAMMAR_PRESETS.find((g) => g.id === 'clr-vs-lalr')!;
 const slrVsClr = GRAMMAR_PRESETS.find((g) => g.id === 'slr-conflict-clr-ok')!;
 const opGrammar = GRAMMAR_PRESETS.find((g) => g.id === 'operator-expr')!;
 const ambigGrammar = GRAMMAR_PRESETS.find((g) => g.id === 'ambiguous-expr')!;
+
+const ALL_PARSERS: ParserId[] = [
+  'recursive-descent',
+  'predictive',
+  'll1',
+  'lr0',
+  'slr1',
+  'clr1',
+  'lalr1',
+  'operator-precedence',
+];
 
 describe('Bottom-Up Parsers: LR(0), SLR(1), CLR(1), LALR(1), Operator Precedence', () => {
   it('accepts valid Cyber-CYRA samples in SLR(1), CLR(1), and LALR(1)', () => {
@@ -84,5 +97,76 @@ describe('Bottom-Up Parsers: LR(0), SLR(1), CLR(1), LALR(1), Operator Precedence
     const nonOp = runSyntaxAnalysis('a boost b', cyraGrammar, 'operator-precedence');
     expect(nonOp.compatible).toBe(false);
     expect(nonOp.accepted).toBe(false);
+  });
+
+  it('tests hello_world.cyra and arithmetic.cyra across all 8 parsers and rejects syntax errors', () => {
+    const hello = CYRA_SAMPLES.find((s) => s.id === 'hello-world')!;
+    const arith = CYRA_SAMPLES.find((s) => s.id === 'arithmetic')!;
+    const missingSemi = 'module Bad { define num x = 10 }';
+    const badExpr = 'module Bad { define num x = 10 boost amp 5; }';
+
+    for (const pid of ALL_PARSERS) {
+      const helloRes = runSyntaxAnalysis(hello.code, cyraGrammar, pid);
+      expect(helloRes.accepted, `${pid} should accept hello_world.cyra`).toBe(true);
+      expect(helloRes.lexerTokens?.length ?? 0).toBeGreaterThan(0);
+      expect(helloRes.automaton.dot).not.toContain('\\\\n');
+      expect(helloRes.parseTreeDot).not.toContain('\\\\n');
+
+      const arithRes = runSyntaxAnalysis(arith.code, cyraGrammar, pid);
+      expect(arithRes.accepted, `${pid} should accept arithmetic.cyra`).toBe(true);
+      expect(arithRes.lexerTokens?.length ?? 0).toBeGreaterThan(0);
+
+      if (pid === 'lr0') {
+        expect(arithRes.parsingTable.conflicts.length).toBeGreaterThan(0);
+        expect(arithRes.conflictResolutionSummary).toBeDefined();
+        expect(arithRes.conflictResolutionSummary).toContain('shift-over-reduce');
+      }
+
+      if (pid === 'operator-precedence') {
+        expect(arithRes.compatible).toBe(false);
+        expect(arithRes.expressionOnlyMode?.active).toBe(true);
+        expect(arithRes.expressionOnlyMode?.extractedExpressions.length).toBeGreaterThan(0);
+        expect(arithRes.expressionOnlyMode?.activeExpression).toBe('10 amp 2 boost 5');
+      }
+
+      const errSemiRes = runSyntaxAnalysis(missingSemi, cyraGrammar, pid);
+      expect(errSemiRes.accepted, `${pid} should reject missing semicolon`).toBe(false);
+      expect(errSemiRes.errors.length).toBeGreaterThan(0);
+
+      const errExprRes = runSyntaxAnalysis(badExpr, cyraGrammar, pid);
+      expect(errExprRes.accepted, `${pid} should reject invalid expression`).toBe(false);
+      expect(errExprRes.errors.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('renders clean multiline focused neighbourhood DOT without double-escaped newlines', () => {
+    const arith = CYRA_SAMPLES.find((s) => s.id === 'arithmetic')!;
+    const slr = runSyntaxAnalysis(arith.code, cyraGrammar, 'slr1');
+    const focus = slr.automaton.states[0].id;
+    const expectedNeighbors = new Set<string>([focus]);
+    for (const tr of slr.automaton.transitions) {
+      if (tr.from === focus || tr.to === focus) {
+        expectedNeighbors.add(tr.from);
+        expectedNeighbors.add(tr.to);
+      }
+    }
+
+    const focusedDot = generateLRAutomatonDot(
+      slr.automaton.states,
+      slr.automaton.transitions,
+      false,
+      focus,
+      undefined,
+      focus
+    );
+    expect(focusedDot).not.toContain('\\\\n');
+    expect(focusedDot).toContain('fontname="Courier"');
+    expect(focusedDot).toContain('\\l');
+
+    for (const st of slr.automaton.states) {
+      if (!expectedNeighbors.has(st.id)) {
+        expect(focusedDot).not.toContain(`"${st.id}" [shape=box`);
+      }
+    }
   });
 });

@@ -56,8 +56,8 @@ F -> ( E ) | id | int`,
   ),
   parseGrammarText(
     `E -> E boost T | E drain T | T
-T -> T amp F | T split F | F
-F -> ( E ) | id | int`,
+T -> T amp F | T split F | T rem F | F
+F -> ( E ) | id | int | dec_lit | str | char_lit | allow | deny`,
     'E',
     'operator-expr',
     'Operator Precedence Expressions',

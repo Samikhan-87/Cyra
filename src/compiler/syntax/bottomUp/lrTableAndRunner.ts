@@ -5,6 +5,7 @@ import { validateGrammar } from '../grammarValidator';
 import { cloneTree, generateParseTreeDot } from '../parseTreeBuilder';
 import type {
   AutomatonData,
+  ConflictResolutionEvent,
   FirstFollowResult,
   Grammar,
   GrammarConflict,
@@ -203,6 +204,7 @@ export function runLRParser(
   const stack: LRStackFrame[] = [{ stateId: initialState }];
   const steps: ParseStep[] = [];
   const errors: SyntaxErrorDetail[] = [];
+  const conflictResolutions: ConflictResolutionEvent[] = [];
 
   let cursor = 0;
   let stepNum = 0;
@@ -287,8 +289,27 @@ export function runLRParser(
       break;
     }
 
-    // Prefer shift on conflict (standard disambiguation) when testing ambiguous grammars
-    const chosenAction = entries.find((e) => e.startsWith('s')) ?? entries[0];
+    // Conflict resolution: prefer shift over reduce (S/R); otherwise pick first production (R/R)
+    const shiftCandidate = entries.find((e) => e.startsWith('s'));
+    const chosenAction = shiftCandidate ?? entries[0];
+    let conflictNote = '';
+    if (entries.length > 1) {
+      const hasShift = Boolean(shiftCandidate);
+      const conflictType: 'SHIFT/REDUCE' | 'REDUCE/REDUCE' = hasShift ? 'SHIFT/REDUCE' : 'REDUCE/REDUCE';
+      const rule: 'shift-over-reduce' | 'first-production' = hasShift
+        ? 'shift-over-reduce'
+        : 'first-production';
+      conflictResolutions.push({
+        step: stepNum,
+        stateId: topState,
+        lookahead,
+        conflictType,
+        candidates: [...entries],
+        chosen: chosenAction,
+        rule,
+      });
+      conflictNote = ` [Resolved ${conflictType} conflict via ${rule}: chose ${chosenAction} from {${entries.join(', ')}}]`;
+    }
 
     if (chosenAction === 'acc') {
       accepted = true;
@@ -303,7 +324,7 @@ export function runLRParser(
         activeTableCell: { row: topState, col: lookahead },
         activeTreeNodeId: finalTree?.id,
         parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : finalTree,
-        explanation: `ACTION[${topState}, $] = ACCEPT. Input parsed completely.`,
+        explanation: `ACTION[${topState}, $] = ACCEPT. Input parsed completely.${conflictNote}`,
         isAccept: true,
       });
       break;
@@ -330,14 +351,14 @@ export function runLRParser(
         step: stepNum++,
         stack: formatStack(),
         remainingInput: remaining(),
-        action: `Shift ${nextState} ('${tok.lexeme}')`,
+        action: `Shift ${nextState} ('${tok.lexeme}')${conflictNote ? ' *' : ''}`,
         currentToken: tok.lexeme,
         activeStateId: nextState,
         activeEdgeId: `${topState}->${nextState}:${lookahead}`,
         activeTableCell: { row: topState, col: lookahead },
         activeTreeNodeId: leaf.id,
         parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : undefined,
-        explanation: `Shifted token '${tok.lexeme}' (${lookahead}) and transitioned ${topState} → ${nextState}.`,
+        explanation: `Shifted token '${tok.lexeme}' (${lookahead}) and transitioned ${topState} → ${nextState}.${conflictNote}`,
       });
       continue;
     }
@@ -403,7 +424,7 @@ export function runLRParser(
         step: stepNum++,
         stack: formatStack(),
         remainingInput: remaining(),
-        action: `Reduce (${prod.id}) ${prodText}`,
+        action: `Reduce (${prod.id}) ${prodText}${conflictNote ? ' *' : ''}`,
         production: prodText,
         gotoState: gotoEntry,
         currentToken: tok.lexeme,
@@ -412,7 +433,7 @@ export function runLRParser(
         activeTableCell: { row: topState, col: lookahead },
         activeTreeNodeId: parentNode.id,
         parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : undefined,
-        explanation: `Reduced ${prodText} (popped ${popCount}), then GOTO[${exposedState}, ${prod.lhs}] = ${gotoEntry}.`,
+        explanation: `Reduced ${prodText} (popped ${popCount}), then GOTO[${exposedState}, ${prod.lhs}] = ${gotoEntry}.${conflictNote}`,
       });
     }
   }
@@ -433,6 +454,27 @@ export function runLRParser(
     defaultFocus
   );
 
+  let conflictResolutionSummary: string | undefined;
+  if (table.conflicts.length > 0) {
+    const srCount = conflictResolutions.filter((c) => c.rule === 'shift-over-reduce').length;
+    const fpCount = conflictResolutions.filter((c) => c.rule === 'first-production').length;
+    const rulesUsed: string[] = [];
+    if (srCount > 0) rulesUsed.push(`shift-over-reduce (${srCount}x)`);
+    if (fpCount > 0) rulesUsed.push(`first-production reduce (${fpCount}x)`);
+
+    if (accepted) {
+      if (conflictResolutions.length > 0) {
+        conflictResolutionSummary = `Accepted using ${rulesUsed.join(' & ')} conflict resolution (${table.conflicts.length} total conflict(s) in ${variant.toUpperCase()} table).`;
+      } else {
+        conflictResolutionSummary = `Accepted with ${table.conflicts.length} conflict(s) in the ${variant.toUpperCase()} table (none traversed on this input; configured disambiguation: shift-over-reduce, then first-production reduce).`;
+      }
+    } else if (conflictResolutions.length > 0) {
+      conflictResolutionSummary = `Rejected after resolving ${conflictResolutions.length} runtime conflict(s) via ${rulesUsed.join(' & ')} (${table.conflicts.length} total table conflict(s)).`;
+    } else {
+      conflictResolutionSummary = `Rejected (${table.conflicts.length} conflict(s) present in ${variant.toUpperCase()} table).`;
+    }
+  }
+
   return {
     parserId: variant,
     parserName: displayName(variant),
@@ -450,6 +492,8 @@ export function runLRParser(
     parseTreeDot: generateParseTreeDot(finalTree),
     errors,
     lexicalErrors,
+    conflictResolutions,
+    conflictResolutionSummary,
     durationMs: Number((performance.now() - startTime).toFixed(3)),
   };
 }
