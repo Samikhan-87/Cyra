@@ -341,7 +341,7 @@ export function runOperatorPrecedenceParser(
   let cursor = 0;
   let stepNum = 0;
   let nodeSeq = 1;
-  const maxSteps = 800;
+  const maxSteps = 6000;
   let accepted = false;
   let finalTree: ParseTreeNode | null = null;
   const newNodeId = () => `op${nodeSeq++}`;
@@ -673,6 +673,34 @@ export function runOperatorPrecedenceParser(
           explanation: `Since ${a} ⋗ ${b}, reduced handle [${handleSyms.join(' ')}] using ${prodText}.`,
         });
       }
+    }
+
+    if (!accepted && errors.length === 0 && stepNum >= maxSteps) {
+      const tok = inputTokens[cursor] ?? { line: 1, column: 1, lexeme: EOF_SYMBOL };
+      const detail: SyntaxErrorDetail = {
+        id: `SYN-${errors.length + 1}`,
+        errorType: 'Parser Step Limit Exceeded',
+        line: tok.line,
+        column: tok.column,
+        tokenPosition: cursor + 1,
+        unexpectedToken: tok.lexeme,
+        expectedTokens: [],
+        explanation: `Operator Precedence parser reached the safety limit of ${maxSteps.toLocaleString()} steps before finishing.`,
+        suggestion: 'Simplify the expression or inspect for ambiguous precedence relations.',
+      };
+      errors.push(detail);
+      steps.push({
+        step: stepNum++,
+        stack: formatStack(),
+        remainingInput: remaining(),
+        action: `Stopped: step limit (${maxSteps.toLocaleString()}) reached`,
+        currentToken: tok.lexeme,
+        activeStateId: 'ERROR',
+        activeEdgeId: 'COMPARE->ERROR',
+        parseTreeSnapshot: cloneTree(finalTree),
+        explanation: detail.explanation,
+        isError: true,
+      });
     }
   }
 

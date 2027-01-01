@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import {
   AlertTriangle,
@@ -15,7 +15,6 @@ import {
   TableProperties,
   Zap,
 } from 'lucide-react';
-import { buildProgramTokenDFA } from './compiler/lexer/DFA';
 import {
   CyraCompiler,
   type CompilationResult,
@@ -25,10 +24,13 @@ import { registerCyraLanguage } from './language/cyra-language';
 import { CYRA_SAMPLES, type SampleProgram } from './samples/samples';
 import { CyraPreloader } from './components/CyraPreloader';
 import { LandingPage } from './components/Landing/LandingPage';
-import { LexicalDFAPanel } from './components/LexicalDFAPanel';
 import { ReservedWordsPanel } from './components/ReservedWordsPanel';
 import { SampleDropdown } from './components/SampleDropdown';
 import { SyntaxAnalyzerDashboard } from './components/SyntaxAnalyzer/SyntaxAnalyzerDashboard';
+import {
+  TokenRegexDFAPanel,
+  type DFASelectionRequest,
+} from './components/TokenRegexDFAPanel';
 
 type SidebarPhase = CompilerPhaseId | 'symbols' | 'reserved';
 
@@ -176,6 +178,7 @@ export function App() {
     [activePhase, triggerTabPreloader]
   );
   const [compilation, setCompilation] = useState<CompilationResult | null>(null);
+  const [dfaSelection, setDfaSelection] = useState<DFASelectionRequest | null>(null);
 
   const handleLaunchStudio = useCallback(
     (options?: { phase?: 'lexical' | 'syntax'; code?: string }) => {
@@ -234,8 +237,6 @@ export function App() {
   const summary = lexer?.summary;
   const lexicalErrors = lexer?.errors ?? [];
   const hasLexicalErrors = lexicalErrors.length > 0;
-
-  const programDFA = useMemo(() => buildProgramTokenDFA(lexer), [lexer]);
 
   const activePhaseMeta = SIDEBAR_PHASES.find((p) => p.id === activePhase)!;
 
@@ -407,7 +408,7 @@ export function App() {
                     className="glass-btn-purple flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-[13.5px] font-medium cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Tokenize &amp; Generate DFA</span>
+                    <span>Tokenize</span>
                   </button>
                   <button
                     onClick={handleClear}
@@ -477,7 +478,22 @@ export function App() {
                         </tr>
                       ) : (
                         lexer.tokens.map((tok) => (
-                          <tr key={tok.index} className="hover:bg-white/[0.025]">
+                          <tr
+                            key={tok.index}
+                            onClick={() => {
+                              setDfaSelection({
+                                kind: 'token',
+                                tokenType: tok.type,
+                                lexeme: tok.lexeme,
+                                nonce: Date.now(),
+                              });
+                              document
+                                .getElementById('token-regex-dfa')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                            title="Click to animate this token's DFA"
+                            className="hover:bg-white/[0.04] cursor-pointer transition-colors"
+                          >
                             <td className="py-2.5 px-3 text-zinc-500">{tok.index}</td>
                             <td className="py-2.5 px-3 text-white">{tok.lexeme}</td>
                             <td className="py-2.5 px-3">
@@ -497,8 +513,13 @@ export function App() {
               {/* Reserved Words & Operators Used in Current Program */}
               <ReservedWordsPanel id="lexical-reserved-words" tokens={lexer?.tokens ?? []} usedOnly />
 
-              {/* Dynamic Progressive DFA Visualizer + Synced Transition Table */}
-              <LexicalDFAPanel lexer={lexer} programDFA={programDFA} />
+              {/* Unified DFA Visualizer (Per-Token + Error States + Full DFA) */}
+              <div id="token-regex-dfa" className="scroll-mt-6">
+                <TokenRegexDFAPanel
+                  lexer={lexer}
+                  selectionRequest={dfaSelection}
+                />
+              </div>
 
               {/* Lexical Error Handler Card (Strict Phase 01: Lexical Errors Only) */}
               <section className="glass-card rounded-2xl p-5 space-y-3">
@@ -528,7 +549,19 @@ export function App() {
                     {lexicalErrors.map((err) => (
                       <div
                         key={err.id}
-                        className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-[13px] font-mono text-red-300"
+                        onClick={() => {
+                          setDfaSelection({
+                            kind: 'error',
+                            lexeme: err.lexeme ?? '?',
+                            errorId: err.id,
+                            nonce: Date.now(),
+                          });
+                          document
+                            .getElementById('token-regex-dfa')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        title="Click to inspect this lexical error in the DFA Visualizer"
+                        className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 hover:border-red-400/45 text-[13px] font-mono text-red-300 cursor-pointer transition-colors"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="px-2 py-0.5 rounded-full bg-red-500/20 border border-red-500/30 text-[10px] font-semibold uppercase text-red-200">

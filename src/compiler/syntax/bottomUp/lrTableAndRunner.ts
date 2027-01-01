@@ -209,7 +209,7 @@ export function runLRParser(
   let cursor = 0;
   let stepNum = 0;
   let nodeSeq = 1;
-  const maxSteps = 1200;
+  const maxSteps = 12_000;
   let accepted = false;
   let finalTree: ParseTreeNode | null = null;
 
@@ -436,6 +436,34 @@ export function runLRParser(
         explanation: `Reduced ${prodText} (popped ${popCount}), then GOTO[${exposedState}, ${prod.lhs}] = ${gotoEntry}.${conflictNote}`,
       });
     }
+  }
+
+  if (!accepted && errors.length === 0 && stepNum >= maxSteps) {
+    const tok = inputTokens[cursor] ?? { line: 1, column: 1, lexeme: EOF_SYMBOL };
+    const topState = stack[stack.length - 1]?.stateId ?? initialState;
+    const detail: SyntaxErrorDetail = {
+      id: `SYN-${errors.length + 1}`,
+      errorType: 'Parser Step Limit Exceeded',
+      line: tok.line,
+      column: tok.column,
+      tokenPosition: cursor + 1,
+      unexpectedToken: tok.lexeme,
+      expectedTokens: [],
+      explanation: `${displayName(variant)} reached the safety limit of ${maxSteps.toLocaleString()} steps before finishing.`,
+      suggestion: 'Check for an ambiguous grammar cycle or reduce input size.',
+    };
+    errors.push(detail);
+    steps.push({
+      step: stepNum++,
+      stack: formatStack(),
+      remainingInput: remaining(),
+      action: `Stopped: step limit (${maxSteps.toLocaleString()}) reached`,
+      currentToken: tok.lexeme,
+      activeStateId: topState,
+      parseTreeSnapshot: captureSnapshots ? cloneTree(finalTree) : undefined,
+      explanation: detail.explanation,
+      isError: true,
+    });
   }
 
   if (!finalTree) {

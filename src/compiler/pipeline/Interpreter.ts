@@ -25,12 +25,17 @@ export class CyraInterpreter {
   private functions = new Map<string, FuncDeclNode>();
   private scopes: Map<string, unknown>[] = [new Map()];
   private steps = 0;
-  private readonly maxSteps = 2500;
+  private readonly maxSteps = 100_000;
+  private startTime = 0;
+  private readonly maxDurationMs = 2000;
 
   private tick(): void {
     this.steps++;
     if (this.steps > this.maxSteps) {
-      throw new Error(`Execution limit exceeded (${this.maxSteps} steps). Possible infinite loop.`);
+      throw new Error(`Execution limit exceeded (${this.maxSteps.toLocaleString()} steps). Possible infinite loop.`);
+    }
+    if ((this.steps & 1023) === 0 && performance.now() - this.startTime > this.maxDurationMs) {
+      throw new Error(`Execution timed out after ${this.maxDurationMs} ms. Possible infinite loop.`);
     }
   }
 
@@ -67,6 +72,7 @@ export class CyraInterpreter {
 
   public execute(ast: ProgramNode): ExecutionResult {
     const startTime = performance.now();
+    this.startTime = startTime;
     try {
       for (const mod of ast.modules) {
         for (const stmt of mod.body) {
@@ -80,6 +86,14 @@ export class CyraInterpreter {
         durationMs: Number((performance.now() - startTime).toFixed(3)),
       };
     } catch (err) {
+      if (err instanceof ReturnSignal) {
+        return {
+          output: this.output,
+          runtimeError: null,
+          stepsExecuted: this.steps,
+          durationMs: Number((performance.now() - startTime).toFixed(3)),
+        };
+      }
       return {
         output: this.output,
         runtimeError: err instanceof Error ? err.message : String(err),
@@ -199,8 +213,10 @@ export class CyraInterpreter {
           case 'amp':
             return Number(l) * Number(r);
           case 'split':
+            if (Number(r) === 0) throw new Error('Division by zero.');
             return Number(l) / Number(r);
           case 'rem':
+            if (Number(r) === 0) throw new Error('Modulo by zero.');
             return Number(l) % Number(r);
           case 'match':
             return l === r;

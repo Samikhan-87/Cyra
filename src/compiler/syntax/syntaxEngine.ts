@@ -87,29 +87,94 @@ function extractProgramExpressions(tokens: Token[]): {
     };
   }
 
-  // 2. Scan for assignment RHS expressions (`= ... ;`), emit/relay args (`emit(...)`), guard/cycle conditions
+  // 2. Scan for assignment RHS expressions (`= ... ;` or inside `scan(...; ...; i = i boost 1)`)
+  // and emit/relay call arguments. Function calls inside expressions are collapsed to an identifier
+  // operand for arithmetic Operator Precedence parsing while their argument expressions are checked too.
+  const normalizeExprSlice = (slice: Token[]): Token[] => {
+    const out: Token[] = [];
+    for (let k = 0; k < slice.length; k++) {
+      const cur = slice[k];
+      if (cur.type === 'IDENTIFIER' && slice[k + 1]?.lexeme === '(') {
+        // Extract call arguments recursively if non-empty
+        let depth = 1;
+        let m = k + 2;
+        let argBuf: Token[] = [];
+        while (m < slice.length && depth > 0) {
+          const ch = slice[m];
+          if (ch.lexeme === '(') {
+            depth++;
+            argBuf.push(ch);
+          } else if (ch.lexeme === ')') {
+            depth--;
+            if (depth === 0) break;
+            argBuf.push(ch);
+          } else if (ch.lexeme === ',' && depth === 1) {
+            pushSlice(argBuf);
+            argBuf = [];
+          } else {
+            argBuf.push(ch);
+          }
+          m++;
+        }
+        if (argBuf.length > 0) {
+          pushSlice(argBuf);
+        }
+        // Represent the return value of foo(...) as a single operand identifier for operator-expr
+        out.push(cur);
+        k = m;
+        continue;
+      }
+      out.push(cur);
+    }
+    return out;
+  };
+
   const pushSlice = (slice: Token[]) => {
     if (slice.length === 0) return;
+    const rawSource = slice.map((t) => t.lexeme).join(' ');
+    const normalized = normalizeExprSlice(slice);
     expressions.push({
       line: slice[0].line,
-      source: slice.map((t) => t.lexeme).join(' '),
-      tokens: slice,
+      source: rawSource,
+      tokens: normalized,
     });
   };
+
+  // Track enclosing scan(...) header parenthesis range so `i = i boost 1)` stops at `)`
+  let parenDepthGlobal = 0;
+  const scanParenDepths = new Set<number>();
 
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
 
-    // Assignment RHS: `= <expr> ;`
+    if (t.lexeme === 'scan' && tokens[i + 1]?.lexeme === '(') {
+      scanParenDepths.add(parenDepthGlobal + 1);
+    }
+
+    // Assignment RHS: `= <expr> ;` (or `= <expr> )` inside a scan header)
     if (t.lexeme === '=') {
+      const inScanHeader = scanParenDepths.has(parenDepthGlobal);
       let j = i + 1;
       let parenDepth = 0;
       const slice: Token[] = [];
+      let endedCleanly = false;
+
       while (j < tokens.length) {
         const cur = tokens[j];
         if (cur.lexeme === '(') parenDepth++;
-        else if (cur.lexeme === ')') parenDepth--;
-        if (parenDepth === 0 && cur.lexeme === ';') break;
+        else if (cur.lexeme === ')') {
+          if (parenDepth === 0 && inScanHeader) {
+            endedCleanly = true;
+            parenDepthGlobal = Math.max(0, parenDepthGlobal - 1);
+            scanParenDepths.delete(parenDepthGlobal + 1);
+            break;
+          }
+          parenDepth--;
+        }
+        if (parenDepth === 0 && cur.lexeme === ';') {
+          endedCleanly = true;
+          break;
+        }
         if (parenDepth === 0 && cur.lexeme === '}') {
           return {
             expressions,
@@ -129,7 +194,7 @@ function extractProgramExpressions(tokens: Token[]): {
         slice.push(cur);
         j++;
       }
-      if (j >= tokens.length) {
+      if (!endedCleanly || j >= tokens.length) {
         const last = slice[slice.length - 1] ?? t;
         return {
           expressions,
@@ -186,6 +251,14 @@ function extractProgramExpressions(tokens: Token[]): {
       }
       pushSlice(slice);
       i = j + 1;
+      continue;
+    }
+
+    if (t.lexeme === '(') {
+      parenDepthGlobal++;
+    } else if (t.lexeme === ')') {
+      scanParenDepths.delete(parenDepthGlobal);
+      parenDepthGlobal = Math.max(0, parenDepthGlobal - 1);
     }
   }
 

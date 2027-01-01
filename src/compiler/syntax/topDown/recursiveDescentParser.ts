@@ -181,7 +181,9 @@ export function runRecursiveDescentParser(
   let cursor = 0;
   let stepNum = 0;
   let nodeSeq = 1;
-  const maxSteps = 1200;
+  const maxSteps = 12_000;
+  const maxCallDepth = 500;
+  let hitLimit = false;
   const newNodeId = () => `rd${nodeSeq++}`;
 
   const rootNode: ParseTreeNode = {
@@ -267,7 +269,27 @@ export function runRecursiveDescentParser(
 
   for (const nt of grammar.nonTerminals) {
     parsers[nt] = (nodeId: string) => {
-      if (stepNum >= maxSteps || callStack.length > 80) return;
+      if (stepNum >= maxSteps || callStack.length > maxCallDepth) {
+        if (!hitLimit) {
+          hitLimit = true;
+          const tok = peekTok();
+          errors.push({
+            id: `SYN-${errors.length + 1}`,
+            errorType: 'Parser Limit Exceeded',
+            line: tok.line,
+            column: tok.column,
+            tokenPosition: cursor + 1,
+            unexpectedToken: tok.lexeme,
+            expectedTokens: [],
+            explanation:
+              callStack.length > maxCallDepth
+                ? `Recursive Descent exceeded max recursion depth (${maxCallDepth}) while parsing '${nt}'.`
+                : `Recursive Descent exceeded max parsing steps (${maxSteps.toLocaleString()}).`,
+            suggestion: 'Simplify deeply nested expressions or try an LR parser (SLR(1)/LALR(1)).',
+          });
+        }
+        return;
+      }
 
       const parentFn = callStack[callStack.length - 1]?.replace(/^parse_|\(\)$/g, '');
       callStack.push(`parse_${nt}()`);

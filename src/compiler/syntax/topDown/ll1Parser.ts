@@ -281,7 +281,7 @@ export function runLL1OrPredictiveParser(
 
   let cursor = 0;
   let stepNum = 0;
-  const maxSteps = 1200;
+  const maxSteps = 12_000;
   let accepted = false;
 
   const snapshotStack = () => stack.map((s) => s.symbol);
@@ -512,6 +512,34 @@ export function runLL1OrPredictiveParser(
         activeTreeNodeId: top.treeNodeId,
         parseTreeSnapshot: captureSnapshots ? cloneTree(tree) : undefined,
         explanation: `Table M[${top.symbol}, ${lookahead}] selected production (${chosen.id}) ${prodText}.`,
+      });
+    }
+
+    if (!accepted && errors.length === 0 && stepNum >= maxSteps) {
+      const tok = inputTokens[cursor] ?? { line: 1, column: 1, lexeme: EOF_SYMBOL };
+      const detail: SyntaxErrorDetail = {
+        id: `SYN-${errors.length + 1}`,
+        errorType: 'Parser Step Limit Exceeded',
+        line: tok.line,
+        column: tok.column,
+        tokenPosition: cursor + 1,
+        unexpectedToken: tok.lexeme,
+        expectedTokens: [],
+        explanation: `Predictive parser reached the safety limit of ${maxSteps.toLocaleString()} steps before finishing.`,
+        suggestion: 'Try splitting this module into smaller functions or use an LR parser.',
+      };
+      errors.push(detail);
+      steps.push({
+        step: stepNum++,
+        stack: snapshotStack(),
+        remainingInput: snapshotInput(),
+        action: `Stopped: step limit (${maxSteps.toLocaleString()}) reached`,
+        currentToken: tok.lexeme,
+        activeStateId: 'ERROR',
+        activeEdgeId: 'DISPATCH->ERROR',
+        parseTreeSnapshot: cloneTree(tree),
+        explanation: detail.explanation,
+        isError: true,
       });
     }
   }

@@ -195,6 +195,7 @@ export function closureLR1(
   const ntSet = new Set(augGrammar.nonTerminals);
   const byCore = new Map<string, { item: LRItem; la: Set<string> }>();
   const queue: string[] = [];
+  const inQueue = new Set<string>();
 
   const upsert = (item: LRItem, lookaheads: string[]) => {
     const key = itemCoreKey(item.prodId, item.dot);
@@ -213,8 +214,9 @@ export function closureLR1(
         added = true;
       }
     }
-    if (added && !queue.includes(key)) {
+    if (added && !inQueue.has(key)) {
       queue.push(key);
+      inQueue.add(key);
     }
   };
 
@@ -224,6 +226,7 @@ export function closureLR1(
 
   while (queue.length > 0) {
     const key = queue.shift()!;
+    inQueue.delete(key);
     const { item, la } = byCore.get(key)!;
     const eff = effectiveRhs(item.rhs);
     if (item.dot >= eff.length) continue;
